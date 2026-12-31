@@ -293,6 +293,41 @@ def test_network_does_not_cross_closed_road_or_obstacles():
     assert len(ground.network(g, closed=closed).parts) == 2
 
 
+def test_usable_at_leaves_out_steep_ramps():
+    g = crossing()
+    g.ramps[1] = g.ramps[1]._replace(slope=-0.24)
+    n = ground.usable_at(g, max_ramp_slope=0.24)
+    assert n.crossings == [("R0", "R1")] and n.steps["R0"] == ("ramp slope", 0.08) and n.steps["R1"] == ("ramp slope", 0.24)
+    flat = ground.usable_at(g, max_ramp_slope=0.10)
+    assert not flat.crossings and len(flat.parts) == 2 and "R1" not in flat.steps
+    assert not any("R1" in p.ramps for p in flat.parts)
+
+
+def test_a_steep_ramp_is_not_driven_over_as_pavement():
+    g = crossing()
+    i, j = np.nonzero(g.S == RAMP)
+    ramp = g.x[j] > 20
+    g.ramps[1] = g.ramps[1]._replace(slope=0.24)
+    cells = {tuple(c) for p in ground.usable_at(g, max_ramp_slope=0.10).parts for c in p.cells}
+    assert not cells & set(zip(i[ramp], j[ramp])) and cells & set(zip(i[~ramp], j[~ramp]))
+
+
+@pytest.mark.network
+def test_usable_at_on_the_block(g):
+    told = g.manifest["network"]
+    rows = {(r["max_ramp_slope"], r["max_curb_m"]): r for r in told["usable_at"]}
+    assert rows[0.30, 0]["largest_m2"] == told["largest_m2"]  # nothing here is steeper than 30%
+    for slope in (0.30, 0.10):
+        areas = [rows[slope, curb]["largest_m2"] for curb in (0, 0.08, 0.10)]
+        assert areas == sorted(areas)
+    steep = {r.id for r in g.ramps if abs(r.slope) > 0.2}
+    assert steep == {"CBR-39234", "CBR-30664"} and steep <= set(told["ramp_slopes"])
+    n, row = ground.usable_at(g, 0.10, 0.08), rows[0.10, 0.08]
+    assert row["largest_m2"] == pytest.approx(n.parts[0].area, abs=0.1) and row["parts"] == len(n.parts)
+    assert not steep & set(n.steps) and all(v <= 0.08 for kind, v in n.steps.values() if kind == "curb height")
+    assert any(kind == "curb height" for kind, _ in n.steps.values())
+
+
 @pytest.mark.network
 def test_every_ramp_touches_its_sidewalk(g):
     n = ground.network(g)

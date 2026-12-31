@@ -7,6 +7,14 @@ import shapely
 from seattle import fetch, frame, ground, things
 
 RNG = np.random.default_rng(0)
+
+
+@pytest.fixture(autouse=True)
+def own_random_numbers(monkeypatch):
+    """The same numbers in every test, whatever ran before it on this worker."""
+    monkeypatch.setitem(globals(), "RNG", np.random.default_rng(0))
+
+
 BOX = shapely.box(10, 10, 22, 20)
 
 
@@ -18,9 +26,11 @@ def land(slope=0.0):
 
 def cover(shape, top, density=12, kind=1, noise=0.03):
     """LiDAR points over a shape at height top(x, z)."""
+    # One point at a random place in each small square, as a scanner spreads them: no bare patches by chance.
     x0, z0, x1, z1 = shape.bounds
-    n = int((x1 - x0) * (z1 - z0) * density)
-    x, z = RNG.uniform(x0, x1, n), RNG.uniform(z0, z1, n)
+    step = density**-0.5
+    x, z = (v.ravel() for v in np.meshgrid(np.arange(x0, x1, step), np.arange(z0, z1, step)))
+    x, z = x + RNG.uniform(0, step, len(x)), z + RNG.uniform(0, step, len(z))
     m = shapely.contains_xy(shape, x, z)
     x, z = x[m], z[m]
     return np.column_stack([x, z, top(x, z) + RNG.normal(0, noise, len(x)), np.full(len(x), kind), np.ones(len(x))])
@@ -135,7 +145,9 @@ def test_holes_in_the_roof_are_filled_and_marked():
     p = cover(BOX, lambda x, z: 58 + 0 * x)
     p = p[~((p[:, 0] > 14) & (p[:, 0] < 16) & (p[:, 1] > 14) & (p[:, 1] < 16))]
     r = one(p).levels
-    assert r.filled[4:6, 4:6].all() and r.filled.sum() == 4 and np.allclose(r.height, 8, atol=0.2)
+    used = p[shapely.contains_xy(BOX.buffer(-things.EDGE), p[:, 0], p[:, 1])]
+    count = np.histogram2d(used[:, 1], used[:, 0], bins=(np.arange(10, 21), np.arange(10, 23)))[0]
+    assert r.filled[4:6, 4:6].all() and (r.filled == (count == 0)).all() and np.allclose(r.height, 8, atol=0.2)
 
 
 def test_a_low_level_the_survey_calls_ground_is_not_filled_from_the_roof():
@@ -266,8 +278,7 @@ def test_check_fit_reports_the_miss():
 
 
 def test_a_few_roof_points_are_not_a_measured_roof():
-    p = cover(BOX, lambda x, z: 58 + 0 * x)[:80]  # 80 on 120 m2
-    p = p[(p[:, 0] > 10.5) & (p[:, 0] < 21.5) & (p[:, 1] > 10.5) & (p[:, 1] < 19.5)]
+    p = cover(BOX.buffer(-0.5), lambda x, z: 58 + 0 * x, density=0.6)
     assert len(p) > things.ROOF_POINTS and one(p).source == "estimated"
 
 

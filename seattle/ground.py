@@ -77,6 +77,7 @@ class Network(NamedTuple):
     parts: list  # largest first
     crossings: list  # pairs of ramp ids, or "corner x z" where a curb is climbed
     too_narrow: float  # m2 of sidewalk and ramp the robot cannot cover
+    steps: dict  # each ramp or corner it may use: ("ramp slope", rise over run) or ("curb height", metres)
 
 
 @dataclass
@@ -308,20 +309,36 @@ def _look(g, xy, grid=None):
     return np.where(ok, grid[i.clip(0, len(g.z) - 1), j.clip(0, len(g.x) - 1)].astype(int), -1)
 
 
-def network(g, climb=0.0, closed=None):
+def usable_at(g, max_ramp_slope, max_curb=0.0, closed=None):
+    """The network for a robot with these limits. Ramps only: the slope of sidewalks and roads is not looked at."""
+    return network(g, max_curb, closed, max_ramp_slope)
+
+
+def network(g, climb=0.0, closed=None, max_ramp_slope=np.inf):
     """Connected parts of sidewalk and ramp that a robot ROBOT wide can use, joined by road crossings.
 
     A robot rolls straight off a ramp until it is ROLL_OFF into the road, then crosses one street in a
     straight line to the same place before another ramp; with `climb` also from corners whose
-    curb is no higher than that. `closed` marks cells taken by trees or other things. Width only:
-    slope, cross slope and traffic are not looked at.
+    curb is no higher than that. Ramps steeper than `max_ramp_slope` are closed. `closed` marks cells taken by trees or other things. Width only:
+    the slope of pavement, cross slope and traffic are not looked at.
     """
     closed = np.zeros(g.S.shape, bool) if closed is None else closed
-    pavement = np.isin(g.S, [SIDEWALK, RAMP])
+    pavement, ramps = np.isin(g.S, [SIDEWALK, RAMP]), []
+    for r in g.ramps:
+        if abs(r.slope) <= max_ramp_slope:
+            ramps.append(r)
+            continue
+        i, j = np.nonzero(g.S == RAMP)
+        dx, dz = g.x[j] - r.point[0], g.z[i] - r.point[1]
+        t, side = dx * r.out[0] + dz * r.out[1], np.abs(dz * r.out[0] - dx * r.out[1])
+        own = (t > -r.width) & (t <= r.run + CELL) & (side <= r.width / 2 + CELL)
+        closed = closed.copy()
+        closed[i[own], j[own]] = True
+    steps = {r.id: ("ramp slope", abs(r.slope)) for r in ramps}
     room = distance_transform_edt(pavement & ~closed) * CELL - CELL / 2
     islands, n = label(room >= ROBOT / 2, np.ones((3, 3)))
     if not n:
-        return Network([], [], float(pavement.sum() * CELL**2))
+        return Network([], [], float(pavement.sum() * CELL**2), steps)
     centres = np.argwhere(islands)
     tree = cKDTree(np.column_stack([g.x[centres[:, 1]], g.z[centres[:, 0]]]))
 
@@ -329,10 +346,13 @@ def network(g, climb=0.0, closed=None):
         far, k = tree.query(xy, distance_upper_bound=reach)
         return int(islands[tuple(centres[k])]) if np.isfinite(far) else 0
 
-    ends = [(r.id, np.array(r.point) - ROLL_OFF * np.array(r.out), island(np.array(r.point) + r.run / 2 * np.array(r.out), ROBOT)) for r in g.ramps]
+    ends = [(r.id, np.array(r.point) - ROLL_OFF * np.array(r.out), island(np.array(r.point) + r.run / 2 * np.array(r.out), ROBOT)) for r in ramps]
     ramp_of = {name: k for name, _, k in ends}
     if climb:
-        ends += [(name, foot, island(inner, 1.0)) for name, foot, inner, h in _corners(g) if h <= climb]
+        for name, foot, inner, h in _corners(g):
+            if h <= climb:
+                ends.append((name, foot, island(inner, 1.0)))
+                steps[name] = "curb height", h
 
     links, crossings = list(range(n + 1)), []
 
@@ -367,14 +387,17 @@ def network(g, climb=0.0, closed=None):
     whole[~covered] = 0
     joined = {i for pair in crossings for i in pair}
     parts = []
-    for k in np.unique(whole[covered]):
-        cells = np.argwhere(whole == k)
+    every = np.argwhere(covered)
+    part_of = whole[covered]
+    order = np.argsort(part_of, kind="stable")
+    names, start = np.unique(part_of[order], return_index=True)
+    for k, cells in zip(names, np.split(every[order], start[1:])):
         middle = cells[np.abs(cells - cells.mean(0)).sum(1).argmin()]
         on = [name for name, i in ramp_of.items() if i and root(i) == k]
         parts.append(Part(len(cells) * CELL**2, (float(g.x[middle[1]]), float(g.z[middle[0]])), on, cells, ""))
     parts.sort(key=lambda p: -p.area)
     parts = parts[:1] + [p._replace(why=_cut_off(g, p, joined)) for p in parts[1:]]
-    return Network(parts, crossings, float((pavement & ~covered).sum() * CELL**2))
+    return Network(parts, crossings, float((pavement & ~covered).sum() * CELL**2), steps)
 
 
 def _cut_off(g, part, joined):
@@ -543,15 +566,20 @@ def build():
         "street_slope": dict(source="this ground, against LiDAR points and the city field (a check, not truth)", segments=slopes),
     }
     g = Ground(H, S, M, x, z, found, walks, ramps, lines, manifest)
-    n, stepping = network(g), network(g, climb=0.10)
+    n = network(g)
     manifest["network"] = dict(
         source=f"sidewalk, ramps and straight crossings between ramps, for a robot {ROBOT} m wide; slopes and trees not looked at",
         parts=len(n.parts), largest_m2=round(n.parts[0].area, 1), all_m2=round(sum(p.area for p in n.parts), 1),
         too_narrow_m2=round(n.too_narrow, 1), crossings=n.crossings,
         unreachable=[dict(area_m2=round(p.area, 1), x=round(p.at[0], 1), z=round(p.at[1], 1), ramps=p.ramps, why=p.why)
                      for p in n.parts[1:]],
-        if_it_climbs_0_10_m=dict(parts=len(stepping.parts), largest_m2=round(stepping.parts[0].area, 1),
-                                 crossings=len(stepping.crossings)))
+        ramp_slopes={k: round(v, 3) for k, (_, v) in n.steps.items()}, usable_at=[])
+    for slope in (0.30, 0.10):  # every ramp; without the two near 24%
+        for curb in (0.0, 0.08, 0.10):
+            u = usable_at(g, slope, curb)
+            manifest["network"]["usable_at"].append(dict(
+                max_ramp_slope=slope, max_curb_m=curb, parts=len(u.parts), largest_m2=round(u.parts[0].area, 1),
+                crossings=len(u.crossings), corners_used=len({e for c in u.crossings for e in c if e.startswith("corner")})))
     return g
 
 
