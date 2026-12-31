@@ -1,8 +1,0 @@
-{
- "source": "McPherson, E. Gregory; van Doorn, Natalie S.; Peper, Paula J. (2016). Urban tree database. Forest Service Research Data Archive. https://doi.org/10.2737/RDS-2016-0005",
- "licence": "CC0 1.0, https://creativecommons.org/publicdomain/zero/1.0/",
- "region": "Pacific Northwest",
- "status": "NO COEFFICIENTS YET: the Forest Service servers refuse scripts, so the files must be downloaded in a browser. Needed: growth coefficients and the definition of the equation forms (report PSW-GTR-253, Appendix 4).",
- "units": "x is trunk diameter in cm, results in metres; polynomial lists coefficients from the constant up",
- "species": {}
-}

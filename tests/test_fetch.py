@@ -177,14 +177,23 @@ def test_damaged_sources_file_is_rebuilt(tmp_path, server):
 
 def test_changed_layer_code_refreshes_the_cache(tmp_path, server, monkeypatch):
     calls = server(reply([tree(1)]))
-    fetch.layer("trees", cache=tmp_path)
+    fetch.layer("ramps", cache=tmp_path)
     monkeypatch.setattr(fetch, "PAGE", 1000)
-    fetch.layer("trees", cache=tmp_path)
+    fetch.layer("ramps", cache=tmp_path)
     assert len(calls) == 2
     original = fetch._download_layer
     monkeypatch.setattr(fetch, "_download_layer", lambda *a: original(*a))
-    fetch.layer("trees", cache=tmp_path)
+    fetch.layer("ramps", cache=tmp_path)
     assert len(calls) == 3
+
+
+def test_trees_stay_pinned_until_asked(tmp_path, server, monkeypatch):
+    calls = server(reply([tree(1)]), reply([tree(1), tree(2)]))
+    fetch.layer("trees", cache=tmp_path)
+    monkeypatch.setattr(fetch, "PAGE", 1000)  # new code refreshes other layers, not this one
+    assert len(fetch.layer("trees", cache=tmp_path)) == 1 and len(calls) == 1
+    assert len(fetch.layer("trees", cache=tmp_path, refresh=True)) == 2 and len(calls) == 2
+    assert len(fetch.layer("trees", cache=tmp_path)) == 2 and len(calls) == 2
 
 
 @pytest.fixture

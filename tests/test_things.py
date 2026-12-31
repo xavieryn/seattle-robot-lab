@@ -108,6 +108,59 @@ def test_a_wide_deck_is_not_the_eaves():
     assert b.roof == "pitched" and abs(b.eave - 6) < 1
 
 
+def levels(b):
+    """Roof heights above base inside the outline."""
+    return b.levels.height[~np.isnan(b.levels.height)]
+
+
+def test_roof_levels_and_the_wall_between_them():
+    b = one(cover(BOX, lambda x, z: np.where(x < 14, 54, 74)))  # a 4 m podium, a 24 m tower
+    r = b.levels
+    assert r.cell == 1 and r.height.shape == (10, 12) and (r.x0, r.z0) == (10, 10)
+    assert np.allclose(r.height[:, :4], 4, atol=0.2) and np.allclose(r.height[:, 4:], 24, atol=0.2)
+    assert r.walls.shape == (10, 4)  # one metre of wall per row: x0, z0, x1, z1
+    assert np.allclose(r.walls[:, [0, 2]], 14) and np.allclose(np.abs(r.walls[:, 3] - r.walls[:, 1]), 1)
+    assert b.eave == b.ridge and b.roof == "flat"  # the single numbers stay
+
+
+def test_a_sloping_roof_has_no_walls_inside():
+    b = gable(eave=6, ridge=9)
+    assert len(b.levels.walls) == 0 and levels(b).max() == pytest.approx(9, abs=0.5)
+
+
+def test_holes_in_the_roof_are_filled_and_marked():
+    p = cover(BOX, lambda x, z: 58 + 0 * x)
+    p = p[~((p[:, 0] > 14) & (p[:, 0] < 16) & (p[:, 1] > 14) & (p[:, 1] < 16))]
+    r = one(p).levels
+    assert r.filled[4:6, 4:6].all() and r.filled.sum() == 4 and np.allclose(r.height, 8, atol=0.2)
+
+
+def test_a_low_level_the_survey_calls_ground_is_not_filled_from_the_roof():
+    low, high = shapely.box(10, 10, 16, 20), shapely.box(16, 10, 22, 20)
+    p = np.vstack([cover(low, lambda x, z: 56 + 0 * x, kind=2), cover(high, lambda x, z: 66 + 0 * x)])
+    g = land()
+    g.H[200:400, 200:320] = 56  # so the ground grid holds that level too
+    r = one(p, g=g).levels
+    assert np.allclose(r.height[:, :6], 6, atol=0.2) and np.allclose(r.height[:, 6:], 16, atol=0.2)
+    assert not r.filled.any()
+
+
+def test_levels_ignore_an_overhanging_tree_and_cover_estimated_buildings():
+    assert levels(box_building(height=6, tree_over=15)).max() < 7
+    b = one(np.zeros((0, 5)))
+    assert b.source == "estimated" and b.levels.filled.all() and np.allclose(levels(b), b.eave)
+
+
+def test_trunk_on_a_road_is_doubtful_and_not_moved():
+    g = land()
+    g.S[:, :] = ground.ROAD
+    g.S[:, 430:] = ground.VERGE  # from x = 21.5
+    t = tree(g=g)
+    assert (t.x, t.z) == (20, 20) and t.doubtful and t.off_by == pytest.approx(1.5, abs=0.06)
+    assert not tree().doubtful and tree().off_by == 0
+    assert things.blocked(g, [], [t]).any() and not things.blocked(g, [], [t], doubtful=False).any()
+
+
 def test_trunk_units():
     assert abs(tree(DIAM=10).trunk_m - 0.254) < 0.001
 
@@ -153,29 +206,6 @@ def test_missing_trunk_is_estimated():
     assert tree(DIAM=None).source == "estimated" and tree(DIAM=None).trunk_m > 0
 
 
-def test_equation_file_names_its_source_and_licence():
-    top = things.EQUATIONS
-    assert list(top)[:2] == ["source", "licence"] and top["source"] and top["licence"]
-
-
-def test_equations_are_used_when_there_are_any(monkeypatch):
-    entry = {"height": {"polynomial": [1, 0.2]}, "crown": {"polynomial": [0.5, 0.1]}}  # metres from cm
-    monkeypatch.setitem(things.EQUATIONS, "species", {"Acer rubrum": entry})
-    t = tree(DIAM=10)
-    assert t.height == pytest.approx(1 + 0.2 * 25.4) and t.crown_m == pytest.approx(0.5 + 2.54)
-    assert t.height_from == t.crown_from == "equation"
-
-
-def test_missing_species_falls_back_to_its_genus(monkeypatch):
-    sizes = lambda a: {"height": {"polynomial": [a]}, "crown": {"polynomial": [a / 2]}}
-    monkeypatch.setitem(things.EQUATIONS, "species", {"Acer rubrum": sizes(8), "Acer platanoides": sizes(12),
-                                                      "Tilia cordata": sizes(30)})
-    t = tree(genus="Acer", species="palmatum")
-    assert t.height == 10 and t.crown_m == 5 and "genus" in t.height_from and "estimated" in t.height_from
-    assert tree(genus="Acer", species="rubrum 'October Glory'").height == 8  # a cultivar is its species
-    assert "equation" not in tree(genus="Pinus", species="nigra").height_from
-
-
 def test_blocked():
     g = land()
     t = tree(DIAM=20)
@@ -201,6 +231,26 @@ def test_real_buildings(g, real):
     for b in found:
         assert 2 <= b.eave <= b.ridge < 60 and b.roof in ("flat", "pitched")
         assert b.roof == "pitched" or b.eave == b.ridge
+
+
+@pytest.mark.network
+def test_real_roof_levels(real):
+    found = {b.id: b for b in real[0]}
+    for b in found.values():
+        area = (~np.isnan(b.levels.height)).sum()
+        assert abs(area - b.outline.area) < 0.25 * b.outline.area + 4
+        assert (levels(b) > 0).all() and levels(b).max() < 60
+    tower = found[121495]  # roofs 24 m apart
+    assert np.ptp(levels(tower)) > 15 and len(tower.levels.walls) > 20
+    garage = found[105083].levels.height  # raw points show a flat level of about 650 m2 at 6 m
+    assert 550 < (np.abs(garage - 6) < 0.6).sum() < 800
+
+
+@pytest.mark.network
+def test_doubtful_trunks_are_listed(g, real):
+    doubtful = [t for t in real[1] if t.doubtful]
+    listed = things.summary(*real[:2])["trees"]["position_doubtful"]
+    assert {t.id for t in doubtful} == {r["id"] for r in listed} and all(r["metres_to_verge_or_yard"] > 0 for r in listed)
 
 
 @pytest.mark.network

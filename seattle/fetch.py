@@ -46,6 +46,7 @@ LAYERS = {
     "trees": "SDOT_Trees_CDL",
     "buildings": "Building_Outlines_2023",
 }
+PINNED = ("trees",)  # layers the city changes daily: the first copy stays until a refresh is asked for
 PAGE = 2000
 MARGIN = 20  # metres kept around the block
 LIDAR_MARGIN = 100  # wider, so that every street touching the block is seen from end to end
@@ -135,10 +136,10 @@ def _fingerprint(*parts):
     return hashlib.sha256("\n".join(text).encode()).hexdigest()[:16]
 
 
-def _cached(cache, name, key, read, download):
+def _cached(cache, name, key, read, download, refresh=False):
     """What read() finds under this key; downloads when missing, damaged, outdated or unrecorded."""
     with _locks[name]:
-        if name in _sources(cache):
+        if not refresh and name in _sources(cache):
             try:
                 found_key, data = read()
                 if found_key == key:
@@ -194,16 +195,18 @@ def _download_layer(name, cache, box, key):
     _record(cache, name, url=first, count=len(features))
 
 
-def layer(name, cache=RAW, box=BOX):
-    """Features that touch the box, whole (not cut at its edge)."""
+def layer(name, cache=RAW, box=BOX, refresh=False):
+    """Features that touch the box, whole (not cut at its edge). `refresh` downloads even if cached."""
     cache, box = Path(cache), [float(v) for v in box]
     key = _fingerprint(box, CITY, LAYERS[name], PAGE, _download_layer, _check_count)
+    if name in PINNED:
+        key = _fingerprint(box, "pinned")
 
     def read():
         saved = json.loads((cache / f"{name}.json").read_text())
         return saved["key"], [dict(f) for f in saved["features"]]
 
-    features = _cached(cache, name, key, read, lambda: _download_layer(name, cache, box, key))
+    features = _cached(cache, name, key, read, lambda: _download_layer(name, cache, box, key), refresh)
     if name == "trees":
         features = [f for f in features if f["attributes"]["CURRENT_STATUS"] == "INSVC"]
     return [{"attributes": f["attributes"], "geometry": _shape(f.get("geometry"))} for f in features]
