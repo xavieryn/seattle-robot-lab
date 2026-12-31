@@ -1,0 +1,20 @@
+/* From Elm Street Lab, common/page.css, MIT, Copyright (c) 2026 John Pignato. Changed: see NOTICE. */
+* { box-sizing: border-box } body { margin: 0; font: 15px/1.45 system-ui, sans-serif; color: #111; background: #b9c4cc }
+main { position: relative; height: 100dvh; overflow: hidden } main > canvas { width: 100%; height: 100%; display: block; touch-action: none }
+aside { position: absolute; top: 16px; left: 16px; width: 330px; max-height: calc(100dvh - 32px); overflow: auto; padding: 16px; border-radius: 12px; background: #fff; box-shadow: 0 4px 24px #0003 }
+h1 { margin: 0 0 4px; font-size: 19px; letter-spacing: -.02em } h2 { margin: 12px 0 4px; font-size: 13px } p { margin: 0 0 10px; color: #555 }
+.row { display: flex; gap: 4px; margin-bottom: 6px; padding: 3px; border-radius: 9px; background: #f0f0ee }
+button { flex: 1; min-height: 32px; padding: 6px 4px; border: 0; border-radius: 7px; font: inherit; font-size: 13px; background: none; color: inherit; cursor: pointer } button:hover:not(:disabled) { background: #0000000d }
+button[aria-pressed=true] { background: #111; color: #fff } button[aria-pressed=true]:hover { background: #111 } :focus-visible { outline: 2px solid #1f6bff; outline-offset: 1px }
+.setting { font-size: 13px } .setting > span { display: flex; justify-content: space-between; margin: 8px 0 3px; color: #444 } .setting em { font-style: normal; font-size: 11px; color: #666; background: #eee; border-radius: 5px; padding: 1px 6px }
+.setting.coming .row, .setting.coming input { opacity: .55 } .setting.coming button { cursor: default } input[type=range] { width: 100%; margin: 4px 0 0; accent-color: #1f6bff }
+.key { height: 8px; margin: 8px 0 3px; border-radius: 4px } .ends { display: flex; justify-content: space-between; gap: 12px; font-size: 12px; color: #555 }
+.dots { display: flex; flex-wrap: wrap; gap: 4px 12px; margin: 6px 0 0; font-size: 12px; color: #444 } .dots i { display: inline-block; width: 9px; height: 9px; margin-right: 5px; border-radius: 50% }
+.legend small { display: block; margin-top: 4px; color: #555; font-size: 12px }
+output { display: block; margin: 12px 0; padding: 10px 12px; border-radius: 9px; background: #f4f6fa; font-size: 14px; overflow-wrap: anywhere } output b { display: block; font-size: 17px; font-variant-numeric: tabular-nums }
+details { border-top: 1px solid #e6e6e2; padding: 8px 0; font-size: 13px } summary { cursor: pointer; font-weight: 600 } details ul { margin: 6px 0 0; padding: 0; list-style: none } details li { margin: 0 0 8px; color: #444 } details li b { display: block; color: #111 } a { color: #1f5fe0 }
+#notreal { position: absolute; right: 16px; bottom: 16px; flex: none; padding: 8px 14px; background: #fff3d6; color: #5b3d00; font-weight: 600; box-shadow: 0 2px 12px #0003 } #notreal:hover { background: #ffe9b5 }
+#fold { display: none } #pad { display: none; position: absolute; right: 16px; bottom: 68px; gap: 6px } #pad button { flex: none; width: 52px; height: 52px; font-size: 20px; background: #ffffffe0; box-shadow: 0 2px 12px #0003; touch-action: none; user-select: none; -webkit-user-select: none } .walk #pad { display: flex }
+#stop { position: absolute; inset: 0; display: grid; place-content: center; padding: 24px; text-align: center; background: #fff }
+@media (max-width: 700px) { aside { top: auto; bottom: 8px; left: 8px; right: 8px; width: auto; max-height: 48dvh; padding: 12px } aside.small { max-height: 172px } #fold { display: block; float: right; flex: none; padding: 4px 12px; background: #f0f0ee } button { min-height: 40px } aside > p { display: none } output { clear: both; margin: 0 0 8px } h1 { font-size: 16px; line-height: 40px; margin: 0 }
+  #notreal { top: 8px; right: 8px; bottom: auto } #pad { bottom: 196px; right: 12px } }

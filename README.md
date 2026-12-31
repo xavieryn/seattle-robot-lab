@@ -11,6 +11,18 @@ A delivery-robot simulator on one real, hilly Seattle neighborhood, at real scal
 - [Research notes](research_notes/)
 - [`mvp/`](mvp/): an earlier experiment, a dusk version of OpenStreet3D's Elm Street
 
+## See the block
+
+The page in `web/` works without internet and without a build step:
+
+```
+python3 -m http.server -d web
+```
+
+Then open http://localhost:8000. Click two points to measure; "Not real here" lists what is estimated, missing or doubtful.
+
+To make its data again from the public sources: `uv run python -m seattle.export`. Tests: `uv run pytest`, and `node tests/page.mjs` for the page (Node 22 and Chrome; run the export first).
+
 Every value is marked measured or estimated. This is a simulation, not a safety claim about any real sidewalk or robot.
 
 ## Sources
@@ -18,6 +30,8 @@ Every value is marked measured or estimated. This is a simulation, not a safety 
 - City of Seattle open data: building outlines, sidewalks, curb ramps, streets, trees. The city makes no representation or warranty as to its accuracy
 - US Geological Survey 3DEP LiDAR, 2021, public domain
 - [OpenStreet3D](https://openstreet3d.org), built by Cyvl and contributors
+- The page's panel, buttons, sliders and styles (`web/shell.js`, `web/page.css`) were copied and adapted from [Elm Street Lab](https://github.com/jpig18/elm-street-lab), MIT; see [NOTICE](NOTICE)
+- [three.js](https://threejs.org) 0.188.0, MIT, in `web/vendor`; ground pictures from [Poly Haven](https://polyhaven.com), CC0, see [web/assets/LICENSES.md](web/assets/LICENSES.md)
 - The method follows [Elm Street Lab](https://github.com/jpig18/elm-street-lab) by John Pignato, MIT
 
 Not affiliated with any of them.

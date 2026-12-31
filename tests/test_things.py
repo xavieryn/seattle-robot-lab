@@ -343,12 +343,6 @@ def test_blocked():
     assert m.sum() * 0.0025 == pytest.approx(120 + np.pi * 0.254**2, rel=0.02)
 
 
-@pytest.fixture(scope="module")
-def real(g):
-    p = fetch.lidar()
-    return things.buildings(fetch.layer("buildings"), p, g), things.trees(fetch.layer("trees"), p, g, fetch.flown()), p
-
-
 @pytest.mark.network
 def test_real_buildings(g, real):
     found, _, p = real

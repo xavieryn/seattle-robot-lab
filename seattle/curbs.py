@@ -38,6 +38,7 @@ class Curb:
     half_gap: float | None  # height difference between the two halves of the block
     coverage: float = 0.0  # share of the street, without its corners, with points on both sides of the edge
     why: str = ""  # reason for an estimate
+    placed: str = "LiDAR"  # what puts the line where it is: LiDAR, or half the city's street width
 
 
 def along_across(line, xz):
@@ -239,7 +240,8 @@ def find(streets, points):
             seen = m["e"] is not None and m["coverage"] >= MIN_COVERAGE
             place = _curb_line(line, side * (m["e"] if seen else half[i]), others)
             found.append(Curb(f["attributes"]["COMPKEY"], side, place, m["height"],
-                              "estimated" if m["why"] else "measured", m["half_gap"], m["coverage"], m["why"]))
+                              "estimated" if m["why"] else "measured", m["half_gap"], m["coverage"], m["why"],
+                              "LiDAR" if seen else "city width"))
     measured = [c.height for c in found if c.source == "measured"]
     usual = float(np.median(measured)) if len(measured) >= 3 else DEFAULT_HEIGHT
     return [replace(c, height=usual) if c.height is None else c for c in found]
