@@ -6,7 +6,7 @@ Checked 2026-12-31. Spot: 47.6275, -122.3545, box 160 x 160 m. "Opened" = page o
 
 | Source | Coverage here | Resolution / date | Licence | Publish derived textures? |
 |---|---|---|---|---|
-| **KartaView seq. 11411401** | **44 360-degree photos inside the box**, spanning E -68..+77 m, N -79..+79 m, about 16 m apart (API queried) | API reports 2560x1440, spherical, KartaCam 360; shot 2023-04-26 (uploaded 2025) | CC BY-SA 4.0 (see note) | Yes, with credit; adapted textures must also be CC BY-SA 4.0 |
+| **KartaView seq. 11411401** | **44 360-degree photos inside the box**, spanning E -68..+77 m, N -79..+79 m, about 16 m apart (API queried) | API fields say 2560x1440 but the `imageProcUrl` file is **13000x6500** equirectangular; KartaCam 360; shot 2023-04-26 (uploaded 2025) | CC BY-SA 4.0 (see note) | Yes, with credit; adapted textures must also be CC BY-SA 4.0 |
 | **NOAA NGS 2018 Seattle ortho** | Tile 547500e5275000n exists in the file list; pixels over the block not viewed (flight lines planned for shoreline) | 0.50 m, 2018-09-02 | Access constraints "None"; US federal work | Yes (credit NOAA) |
 | **USGS/USDA NAIP** | Yes (Planetary Computer STAC returns quads at this point) | 0.6 m, 2023-10-07 and 2019-10-11; 1 m 2011-2017 | Public domain (USDA) - licence page not opened | Yes |
 | Panoramax | None within 500 m. Nearest 539 m; hundreds of 360s (5760x2880, 2025-26) within 900 m | - | CC BY-SA 4.0 | Yes, but not of our block |
@@ -28,7 +28,7 @@ Links
 
 KartaView licence, earlier note: **secondary source only.** The OpenStreetMap wiki (opened) says images are CC BY-SA 4.0: https://wiki.openstreetmap.org/wiki/KartaView . KartaView's own https://kartaview.org/terms loads empty without a browser, so its clauses are unread. ShareAlike means textures made from these photos must be published under the same licence; where quality is equal, prefer a source without that condition (NOAA, NAIP, CC0 materials).
 
-Recommendation: use the 44 KartaView panoramas as facade, pavement and street-furniture reference and as projection textures; keep every derived texture in its own folder under CC BY-SA 4.0 with credit, so ShareAlike does not spread to code. Late April gives blossom and young leaves, no snow. Camera is at road level, so upper floors are seen at an angle. 2560x1440 across 360 degrees is about 7 px per degree: at 10 m about 2.5 cm per pixel. Fine for windows and colours, poor for close-up.
+Recommendation: use the 44 KartaView panoramas as facade, pavement and street-furniture reference and as projection textures; keep every derived texture in its own folder under CC BY-SA 4.0 with credit, so ShareAlike does not spread to code. Late April gives blossom and young leaves, no snow. Camera is at road level, so upper floors are seen at an angle. The 13000 px version is about 36 px per degree (about 5 mm per pixel at 10 m, before blur and compression); use it. Content covers only about +42 to -40 degrees of latitude (black above and below), so tall walls close to the road are cut off.
 
 ## 2. Ready assets
 
@@ -163,3 +163,52 @@ Delivery robot: model it ourselves. Effort figures are rough estimates.
 - Skigame and snow-patrol code: no licence.
 - Paid / royalty-free marketplace delivery robots: not CC.
 - Not checked: Mapillary direct coverage (needs account).
+
+## 6. Posing the 44 panoramas
+
+### What the data is (in.json and one full image, both read)
+- Three separate drive pieces, not one straight drive: sequence index 174-186 (13 photos, has a turn), 537-546 (10), 1119-1139 (21). Median gap 5.5-7.3 m, max 11 m. Times about 19:00, 19:14, 19:31. Expect three separate models.
+- Fields: `lat/lng`, `matchLat/matchLng`, `heading`; `gpsAccuracy` 0.0000 and `cameraParameters` empty, so no accuracy or calibration. `heading` follows the drive direction closely (268 westbound, 90 eastbound, 0 northbound), so treat it as GPS course, not a compass.
+- Image: multi-lens stitched 360 on a car roof; car body fills part of the lower band (mask it); heavy vegetation hides many walls.
+
+### Tools
+| Tool | Spherical support | Size / run | Licence | Verdict |
+|---|---|---|---|---|
+| **COLMAP / pycolmap 4.1+** | Native equirectangular model since 4.1.0; release note says native is faster but **less accurate** than rendering perspective views with `panorama_sfm.py` (release page opened). Script has `--use_cpu` | macOS arm64 wheel 21 MB (PyPI, 4.2.1); CPU time on a laptop not stated. My guess: tens of minutes to a few hours for 44 panos split into views | BSD-3 (PyPI) | **First choice** |
+| OpenSfM | Spherical cameras and GPS priors (from memory and a paper summary) | builds from source or Docker; size not stated | BSD-2; `mapillary/OpenSfM` is **archived**; `OpenDroneMap/OpenSfM` fork is active | Second choice |
+| Meshroom | Equirectangular model since 2025.1 (third-party listing only) | large app; dense steps need an NVIDIA GPU (memory) | MPL-2.0 (summary only) | Skip |
+
+No source states that any of these works on a 44-photo drive; unproven until tried. Risks: 5-11 m gaps with foliage, stitch seams (no single optical centre), forward motion.
+Links: https://github.com/colmap/colmap/releases/tag/4.1.0 ; https://github.com/colmap/colmap/blob/main/python/examples/panorama_sfm.py ; https://pypi.org/project/pycolmap/ ; https://github.com/OpenDroneMap/OpenSfM
+
+### Tying to the map
+- GPS only: similarity fit to camera positions. On a straight piece this cannot fix roll about the drive line, and the GPS error carries straight into the textures. Not enough.
+- LiDAR ground: fit reconstructed road points to it for tilt, height and scale (scale also from camera height). Our judgement.
+- Footprints: project SfM points to plan view, pick 3 or more building corners, Procrustes fit (https://arxiv.org/pdf/1507.03698); footprint constraints inside bundle adjustment reduce drift (https://www.graphics.rwth-aachen.de/media/papers/ICCV13_city_reconstructions_APa8RY0.pdf). Both summary only.
+- Accuracy: street-view alignment errors about 3 m are reported as typical for GPS-tagged panoramas, and 1.27 m for a cross-view method (summary only, neither is our setup). We have no measured number; hold out 2-3 corners and report the reprojection error.
+- OrienterNet (single image to OSM map): code and weights CC-BY-NC (README checked). Do not use.
+
+### Fallback (probably the fastest route; our own design, untested)
+Per photo there are x, y, yaw, plus small pitch and roll.
+1. Start at GPS `matchLat/matchLng` or `lat/lng`, yaw = drive direction plus one fixed camera offset (find which image column is forward).
+2. Camera height = one constant above the LiDAR road for all 44.
+3. Pitch/roll from the horizon or vertical lines (poles, wall corners).
+4. Reproject the road part of the panorama to a top view on the LiDAR surface and slide/rotate until curbs match our curb lines. This fixes cross-street position and yaw; curbs are visible where walls are hidden.
+5. Fix along-street position with building corners, poles, street corners.
+6. Refine by least squares on clicked correspondences (8-10 per photo where possible, `scipy.optimize`). 44 photos is small enough to click by hand.
+Use SfM, if it succeeds, only to link neighbouring photos so fewer need clicks.
+
+### Masking people, cars, plates
+| Tool | Masks | Licence |
+|---|---|---|
+| Mask R-CNN / DeepLabV3 in torchvision | people, cars (pretrained; runs on CPU) | BSD-3 code (weight terms follow training data, not checked) |
+| Mask2Former / detectron2 | better segmentation, includes vegetation and sky classes | MIT / Apache-2.0 (Mask2Former repo archived) |
+| SAM 2 | click-to-mask by hand | Apache-2.0 |
+| EgoBlur | faces and number plates only; models downloaded separately | Apache-2.0 (repo) https://github.com/facebookresearch/EgoBlur |
+| Ultralytics YOLO | - | AGPL-3.0: avoid |
+Run on perspective crops, not on the equirectangular image. KartaView already marks these photos `BLURRED`; still check before publishing. Hedges and trees need masking too.
+
+### Other photos of this block
+- KartaView: only one other sequence within about 250 m (2019, flat 1920x1080, none in our box).
+- Mapillary: content from users is CC BY-SA (https://www.mapillary.com/terms , opened). Coverage inside the box **not checked** (needs an account token). The Commons copies nearest us are 169 m away. Worth one manual look on mapillary.com by the user.
+- Panoramax: nothing within 500 m. Commons: one cherry-blossom photo in the box.
