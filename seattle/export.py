@@ -24,6 +24,7 @@ STEP = 0.002  # metres, of the heights in the file
 STAMP = 16  # letters of the stamp at the end of every file
 ROOF, ROOF_FILLED, WALL = range(3)
 SNOW = 4  # added to the kind of a roof triangle that holds snow
+SHOWN = 0.02, 0.05  # metres of snow whose results are worked out in full
 CLIMBS = 0.08, 0.10  # metres, the robot's choices on the page
 ANY_RAMP = 0.30  # steeper than every ramp here
 FINE, COARSE = 0.01, 0.015  # metres the drawn ground may miss the grid: pavement, and the rest
@@ -357,11 +358,12 @@ def read_snow(folder):
     n, meta = meta["grid"]["n"], meta["seasons"]
     raw = np.frombuffer(gzip.decompress((Path(folder) / "snow.bin.gz").read_bytes()), np.uint8)[:-STAMP]
     rows = [np.cumsum(raw[o:o + k * k].reshape(k, k), axis=1, dtype=np.uint8) for o, k in
-            ((0, n), (n * n, n), (2 * n * n, n // 2), (2 * n * n + n * n // 4, n // 2))]
+            ((0, n), (n * n, n), (2 * n * n, n), (3 * n * n, n // 2), (3 * n * n + n * n // 4, n // 2))]
     S = read_grid(folder)[1]
-    ice, slope = (np.where(np.isin(S, [ground.ROAD, ground.SIDEWALK, ground.RAMP]), seasons._blocks(a), 0) for a in rows[2:])
-    return seasons.Plan((rows[0] * meta["depth_step"]).astype(np.float32), rows[1], meta["needs"], meta["fronts"], meta["order"],
-                        ice, slope, meta["seed"])
+    ice, slope = (np.where(np.isin(S, [ground.ROAD, ground.SIDEWALK, ground.RAMP]), seasons._blocks(a), 0) for a in rows[3:])
+    return seasons.Plan(drape=((rows[0].astype(int) - meta["drape_zero"]) * meta["drape_step"]).astype(np.float32),
+                        cover=(rows[1] * meta["cover_step"]).astype(np.float32), zone=rows[2], ice=ice, slope=slope,
+                        **{k: meta[k] for k in ("needs", "fronts", "order", "streets", "road_order", "road_cells", "seed")})
 
 
 def _snow(g, buildings, trees, plan):
@@ -369,17 +371,21 @@ def _snow(g, buildings, trees, plan):
     # Slope and ice are kept by 2 x 2 cells; which of the cells they count for is in the surface grid.
     change = lambda a: np.diff(a, axis=1, prepend=np.uint8(0))
     spread = [seasons._any(plan.ice), seasons._any(plan.slope)]
-    rows = {}
-    for name in ("summer", "winter"):
-        rows[name] = {}
-        for case in seasons.CASES if name == "winter" else ("normal",):
-            s = seasons.make(g, buildings, trees, name, case, plan=plan)
-            rows[name][case] = dict(fronts=len(s.fronts), within=round(s.within, 4), connected=round(seasons.connected(g, plan, s), 4),
-                                    surfaces={k: dict(grip=v.grip, drag=v.drag, climb=v.climb, share=round(v.share, 4)) for k, v in s.climb.items()})
-    meta = dict(depth_step=seasons.DEPTH_STEP, slope_step=seasons.SLOPE_STEP, packed=seasons.PACKED_ZONE, names=seasons.NAMES,
-                needs=plan.needs, order=plan.order, fronts=plan.fronts, seed=plan.seed, cleared=seasons.CLEARED, ice_share=seasons.ICE_SHARE,
-                sink=seasons.SINK, table=[r | dict(climb=round(r["climb"], 4), within=round(r["within"], 4)) for r in seasons.table(g, plan)], **rows)
-    return [change((plan.depth / seasons.DEPTH_STEP).round().astype(np.uint8)), change(plan.zone), *map(change, spread)], meta
+
+    def row(name, case, depth):
+        s = seasons.make(g, buildings, trees, name, case, plan=plan, depth=depth)
+        return dict(fronts=len(s.fronts), streets=s.streets, within=round(s.within, 4), connected=round(seasons.connected(g, plan, s), 4),
+                    surfaces={k: dict(grip=v.grip, drag=v.drag, climb=v.climb, share=round(v.share, 4)) for k, v in s.climb.items()})
+    zero = round(0.7 * seasons.DEEPEST / seasons.DRAPE_STEP)
+    winter = [dict(depth=d, cases={c: row("winter", c, d) for c in seasons.CASES},
+                   table=[q | dict(climb=round(q["climb"], 4), within=round(q["within"], 4)) for q in seasons.table(g, plan, d)]) for d in SHOWN]
+    meta = dict(drape_step=seasons.DRAPE_STEP, drape_zero=zero, cover_step=seasons.COVER_STEP, slope_step=seasons.SLOPE_STEP, names=seasons.NAMES,
+                needs=plan.needs, order=plan.order, fronts=plan.fronts, streets=plan.streets, road_order=plan.road_order,
+                road_cells=plan.road_cells, seed=plan.seed, salted=seasons.SALTED, roads=seasons.ROADS, depth=seasons.DEPTH, deepest=seasons.DEEPEST,
+                ice_share=seasons.ICE_SHARE, sink=seasons.SINK, belly=seasons.BELLY, grip=seasons.GRIP, drag=seasons.DRAG,
+                drag_depth=seasons.DRAG_DEPTH, summer=row("summer", "normal", 0), winter=winter)
+    return [change(((plan.drape / seasons.DRAPE_STEP).round() + zero).astype(np.uint8)), change((plan.cover / seasons.COVER_STEP).round().astype(np.uint8)),
+            change(plan.zone), *map(change, spread)], meta
 
 
 def edge_error(g, streets):
@@ -495,14 +501,15 @@ def write(g, buildings, trees, out=OUT, plan=None):
     plan = plan or seasons.lay(g, buildings, trees)
     snow, winter = _snow(g, buildings, trees, plan)
     jobs.append(pool.submit(_pack, out / "snow.bin.gz", version, *snow))
-    # The same triangles carry the snow, within twice as much, and every edge where clearing may start or stop.
+    # The same triangles carry the snow, within twice as much at 5 cm and four times at the deepest, and every edge where salt may start or stop.
     # Those edges are kept to 0.1 m, the size of the dots in the picture on the ground; finer ones cost half the frame rate.
     edge = np.pad((np.diff(plan.zone, axis=0, append=plan.zone[-1:]) != 0) | (np.diff(plan.zone, axis=1, append=plan.zone[:, -1:]) != 0), ((0, 1), (0, 1)))
     must = np.zeros_like(edge)
     must[::2, ::2] = maximum_filter(edge, 3)[::2, ::2]
-    depth = np.pad(plan.depth.astype(float), ((0, 1), (0, 1)), mode="edge")
+    left = np.where(plan.packed()[plan.zone], 1 - seasons.SINK, 1)  # as on roads without salt, where cars leave a step
+    some, most = (np.pad(plan.snow(d) * left, ((0, 1), (0, 1)), mode="edge") for d in (SHOWN[-1], seasons.DEEPEST))
     allowed = np.where(under, 1.0, allowed)
-    verts, tris = mesh(np.stack([z, z + depth]), np.stack([allowed, 2 * allowed]), must=must & ~under)
+    verts, tris = mesh(np.stack([z, z + some, z + most]), np.stack([allowed, 2 * allowed, 4 * allowed]), must=must & ~under)
     p = verts[tris]
     spots = np.concatenate([p, (p + p[:, [1, 2, 0]]) // 2, p.mean(1, keepdims=True).astype(int)], 1)
     tris = tris[~under[spots[..., 0], spots[..., 1]].all(1)]

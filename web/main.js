@@ -5,7 +5,7 @@ import { Sky } from './vendor/three/addons/Sky.js';
 import { shell, make, VIRIDIS, blend } from './shell.js';
 
 // Every setting is here. Later parts add keys, and a branch in change().
-const state = { view: 'orbit', measure: 'on', overlay: 'none', climb: .08, corners: 'mapped', season: 'summer', snow: 'normal', cleared: .5, sky: 'sun', people: 'off', cars: 'off' };
+const state = { view: 'orbit', measure: 'on', overlay: 'none', climb: .08, corners: 'mapped', season: 'summer', snow: 'normal', salted: .5, roads: .5, depth: .02, sky: 'sun', people: 'off', cars: 'off' };
 const ROAD = 0, CURB = 1, SIDEWALK = 2, RAMP = 3, BUILDING = 6, MEASURED = 1, MODELLED = 2;
 const SURFACES = ['road', 'curb', 'sidewalk', 'ramp', 'verge', 'yard', 'building'];
 const EYE = 1.6, SPEED = 1.6; // metres, metres per second
@@ -39,21 +39,32 @@ async function start() {
   const up = (x, z) => H[at(x, z)] * step, put = (x, y, z) => new THREE.Vector3(x - mid[0], y, z - mid[1]);
 
   // Snow: how deep it lies if nobody clears, who clears it, where ice forms first, and how steep the ground is
-  const winter = meta.seasons, half = n / 2, layers = [[0, n], [n * n, n], [2 * n * n, half], [2 * n * n + half * half, half]].map(([o, w]) => { const a = new Uint8Array(w * w); for (let i = 0, k = 0; i < w; i++) for (let j = 0, v = 0; j < w; j++, k++) a[k] = v += snowFile[o + k]; return a; });
-  const [deep, zone, iceCode, slopeCode] = layers, block = k => ((k / n | 0) >> 1) * half + ((k % n) >> 1), open = new Uint8Array(256); let iceFrom = 256, fronts = 0;
+  const winter = meta.seasons, half = n / 2, layers = [[0, n], [n * n, n], [2 * n * n, n], [3 * n * n, half], [3 * n * n + half * half, half]].map(([o, w]) => { const a = new Uint8Array(w * w); for (let i = 0, k = 0; i < w; i++) for (let j = 0, v = 0; j < w; j++, k++) a[k] = v += snowFile[o + k]; return a; });
+  const [drape, reaches, zone, iceCode, slopeCode] = layers, block = k => ((k / n | 0) >> 1) * half + ((k % n) >> 1), open = new Uint8Array(256); let iceFrom = 256, fronts = 0, salty = [];
+  const packed = Uint8Array.from({ length: 256 }, (_, z) => { const k = z - winter.needs.length - 1; return k >= 0 && k < 2 * winter.streets.length && k % 2 ? 1 : 0; }); // zones of road that cars pack
   const walks = new Uint32Array(S.reduce((s, v) => s + (v === SIDEWALK || v === RAMP), 0)), gutter = new Uint32Array(256); let paved = 0;
   for (let k = 0, w = 0; k < n * n; k++) { const on = S[k] === SIDEWALK || S[k] === RAMP; if (on) walks[w++] = k; if (on || S[k] === ROAD) { const c = iceCode[block(k)]; if (c) { paved++; if (!on) gutter[c]++; } } }
-  const snowy = () => state.season === 'winter', snowAt = k => snowy() && !open[zone[k]] ? deep[k] * winter.depth_step : 0;
-  function clearFronts() { // the same rule as seasons.py: fronts in a fixed order, a zone when all its fronts are done, then the iciest 2%
-    fronts = Math.floor(state.cleared * winter.order.length + .5); const done = new Set(winter.order.slice(0, fronts)); open.fill(0); winter.needs.forEach((q, k) => { open[k + 1] = q.every(f => done.has(f)) ? 1 : 0; });
+  const snowy = () => state.season === 'winter', snowAt = k => { if (!snowy() || open[zone[k]]) return 0; const d = state.depth, more = (drape[k] - winter.drape_zero) * winter.drape_step; return (d + Math.max(-.7 * d, Math.min(d, more))) * reaches[k] * winter.cover_step * (packed[zone[k]] ? 1 - winter.sink : 1); };
+  function streetsFor(share) { // whole streets, as many as come closest to the share of road area
+    const all = winter.road_cells.reduce((a, b) => a + b, 0); let sum = 0, best = 0, count = 0; winter.road_order.forEach((k, i) => { sum += winter.road_cells[k]; if (Math.abs(sum - share * all) < Math.abs(best - share * all)) { best = sum; count = i + 1; } });
+    return { streets: winter.road_order.slice(0, count), real: best / all };
+  }
+  function salt() { // the same rule as seasons.py: fronts in a fixed order, a ramp when both its fronts are done, whole streets, then the iciest 2%
+    fronts = Math.floor(state.salted * winter.order.length + .5); const done = new Set(winter.order.slice(0, fronts)); open.fill(0); winter.needs.forEach((q, k) => { open[k + 1] = q.every(f => done.has(f)) ? 1 : 0; });
+    salty = streetsFor(state.roads).streets; for (const k of salty) open[winter.needs.length + 1 + 2 * k] = open[winter.needs.length + 2 + 2 * k] = 1;
     const count = gutter.slice(); for (const k of walks) if (open[zone[k]]) count[iceCode[block(k)]]++;
     let best = Infinity; for (let v = 255, above = 0; v > 0; v--) { above += count[v]; const miss = Math.abs(above - winter.ice_share * paved); if (miss <= best) { best = miss; iceFrom = v; } }
   }
   function lies(k) { // what lies on a cell
     if (!snowy()) return DRY; const cleared = open[zone[k]], s = S[k], icy = (cleared || s === ROAD) && (s === ROAD || s === SIDEWALK || s === RAMP) && iceCode[block(k)] >= iceFrom;
-    return cleared ? icy ? ICE : WET : icy ? HIDDEN : zone[k] === winter.packed ? PACKED : FRESH;
+    return cleared || !state.depth ? icy ? ICE : WET : icy ? HIDDEN : packed[zone[k]] ? PACKED : FRESH;
   }
-  const rules = () => snowy() ? winter.winter[state.snow] : winter.summer.normal, limit = what => rules().surfaces[winter.names[what]];
+  const caseOf = () => ['low', 'normal', 'high'].indexOf(state.snow), slopes = new Uint32Array(256); for (const k of walks) slopes[slopeCode[block(k)]]++;
+  const upTo = climb => { const most = Math.floor(climb / winter.slope_step + 1e-6); let ok = 0; for (let v = 0; v <= Math.min(most, 255); v++) ok += slopes[v]; return ok / walks.length; };
+  function limit(what) { // grip, drag, steepest climb and the share of sidewalk no steeper, as in seasons.py
+    if (!snowy() && what !== DRY) return undefined; const name = winter.names[what], c = snowy() ? caseOf() : 1, grip = winter.grip[name][c], base = winter.drag[name][c];
+    const drag = what === FRESH || what === HIDDEN ? Math.max(Math.round(base * state.depth / winter.drag_depth * 1e6) / 1e6, winter.drag['packed snow'][c]) : base, climb = Math.round((grip - drag) * 1e6) / 1e6; return { grip, drag, climb, share: upTo(climb) };
+  }
   const steepest = () => winter.names.map((_, v) => Math.floor((limit(v)?.climb ?? -1) / winter.slope_step + 1e-6)); // in steps of the slopes, below 0 where it is stuck
   function within() { const most = steepest(); let ok = 0; for (const k of walks) if (slopeCode[block(k)] <= most[lies(k)]) ok++; return ok / walks.length; }
 
@@ -118,11 +129,11 @@ async function start() {
   });
   const kindsMap = soft(kinds, THREE.RGBAFormat, THREE.UnsignedByteType), leanMap = soft(lean, THREE.RGFormat, THREE.HalfFloatType);
   const paint = new Uint8Array(m * m * 4), paintMap = soft(paint, THREE.RGBAFormat, THREE.UnsignedByteType);
-  const snow = new Uint8Array(m * m * 4), snowMap = soft(snow, THREE.RGBAFormat, THREE.UnsignedByteType); // depth in half millimetres, packed by cars, cleared and wet
+  const snow = new Uint8Array(m * m * 4), snowMap = soft(snow, THREE.RGBAFormat, THREE.UnsignedByteType); // depth, 255 for the deepest there can be; packed by cars; salted and wet
   const loader = new THREE.TextureLoader(), picture = (f, colour) => { const t = loader.load(`assets/${f}.jpg`, () => redraw()); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = 8; if (colour) t.colorSpace = THREE.SRGBColorSpace; return t; };
 
   // Ground: one material that looks up what lies where
-  const uniforms = { kindsMap: { value: kindsMap }, leanMap: { value: leanMap }, paintMap: { value: paintMap }, snowMap: { value: snowMap }, snowStep: { value: 255 * winter.depth_step }, painted: { value: 0 }, corner: { value: new THREE.Vector4(left - mid[0], back - mid[1], right - left, front - back) } };
+  const uniforms = { kindsMap: { value: kindsMap }, leanMap: { value: leanMap }, paintMap: { value: paintMap }, snowMap: { value: snowMap }, snowStep: { value: 2 * winter.deepest }, painted: { value: 0 }, corner: { value: new THREE.Vector4(left - mid[0], back - mid[1], right - left, front - back) } };
   for (const f of ['asphalt', 'concrete', 'grass']) { uniforms[f] = { value: picture(f, true) }; uniforms[f + 'N'] = { value: picture(f + '_normal') }; }
   const groundMaterial = new THREE.MeshStandardMaterial({ roughness: 1 });
   groundMaterial.onBeforeCompile = s => {
@@ -137,7 +148,7 @@ async function start() {
       vec3 lawn = vec3(.115, .135, .055), base = vec3(.105, .107, .11) * grain(asphalt, vSpot.xz, 4.04, vec3(.237, .222, .21)) * w.r + vec3(.40, .385, .355) * grain(concrete, vSpot.xz, 2.5, vec3(.145, .125, .098)) * w.g + vec3(.44, .40, .32) * grain(concrete, vSpot.xz, 2.5, vec3(.145, .125, .098)) * w.b;
       // Ground without laser points stays plain: no blades of grass where nothing was seen
       base += green * lawn * mix(grain(grass, vSpot.xz, 2.51, vec3(.156, .118, .048)), vec3(1.), clamp(w.a / max(green, .01), 0., 1.));
-      vec4 lying = texture2D(snowMap, spot); float white = smoothstep(.002, .008, lying.r * snowStep);
+      vec4 lying = texture2D(snowMap, spot); float white = smoothstep(.0005, .003, lying.r * snowStep);
       base *= mix(1., .58, lying.b); // wet concrete is darker
       vec3 fresh = vec3(.80, .83, .87) * mix(1., grain(concrete, vSpot.xz, 5., vec3(.145, .125, .098)).r, .06), packed = vec3(.50, .51, .53) * mix(vec3(1.), grain(asphalt, vSpot.xz, 4.04, vec3(.237, .222, .21)), .35);
       base = mix(base, mix(fresh, packed, lying.g), white);
@@ -262,7 +273,7 @@ async function start() {
       ui.bar(VIRIDIS, '0 cm', '20 cm or more', 'Whole lines are measured, dashed ones estimated. Click a line for its height and how steady it is.');
     },
   };
-  const about = { [WET]: 'cleared, wet', [FRESH]: 'fresh snow', [PACKED]: 'snow packed by cars', [ICE]: 'ice on cleared pavement', [HIDDEN]: 'ice under fresh snow', [DRY]: 'dry' }, cm = v => `${(v * 100).toFixed(1)} cm`, climbs = v => v < 0 ? 'none, stuck on the flat' : v === 0 ? 'flat only' : percent(v);
+  const about = { [WET]: 'salted, wet', [FRESH]: 'fresh snow', [PACKED]: 'snow packed by cars', [ICE]: 'ice on salted pavement', [HIDDEN]: 'ice under fresh snow', [DRY]: 'dry' }, cm = v => `${(v * 100).toFixed(1)} cm`, climbs = v => v < 0 ? 'none, stuck on the flat' : v === 0 ? 'flat only' : percent(v);
   overlays.grip = () => {
     const most = steepest(); cover(k => { const what = lies(k); return what === ICE || what === HIDDEN ? COLOURS.ice : S[k] !== SIDEWALK && S[k] !== RAMP ? null : slopeCode[block(k)] <= most[what] ? COLOURS.reach : COLOURS.cut; });
     ui.dots([[COLOURS.reach, 'sidewalk it has the grip to climb'], [COLOURS.cut, 'too steep for the grip there'], ...(snowy() ? [[COLOURS.ice, 'ice']] : [])], `${percent(within())} of the sidewalk is no steeper than the robot can climb on what lies there. By grip alone: motors, balance and run-up are not looked at. ${snowy() ? 'The robot cannot see the ice, so other views do not show it. Where it lies is a guess.' : ''}`);
@@ -310,7 +321,7 @@ async function start() {
     const p = hit(px, py); if (p === 'building') { ui.say.textContent = 'That is a building. Click the ground to measure.'; return; } if (!p) { ui.say.textContent = 'There is no data outside the block.'; return; }
     if (!first && describe(p)) return;
     if (state.measure !== 'on') return;
-    if (!first) { clear(pins); pin(p); first = p; const q = Q[at(...p)]; ui.say.replaceChildren(make('b', { textContent: `On the ${SURFACES[S[at(...p)]]}` }), `${q === MEASURED ? 'measured' : q === MODELLED ? 'modelled beside a curb' : 'estimated'}, ${metres(lowest + up(...p), 1)} above sea level. ${snowy() ? (d => d ? `Under ${cm(d)} of ${zone[at(...p)] === winter.packed ? 'packed ' : ''}snow. ` : open[zone[at(...p)]] ? 'Cleared of snow. ' : '')(snowAt(at(...p))) : ''}${S[at(...p)] === RAMP ? aboutRamp(p) : ''}Click a second point.`); }
+    if (!first) { clear(pins); pin(p); first = p; const q = Q[at(...p)]; ui.say.replaceChildren(make('b', { textContent: `On the ${SURFACES[S[at(...p)]]}` }), `${q === MEASURED ? 'measured' : q === MODELLED ? 'modelled beside a curb' : 'estimated'}, ${metres(lowest + up(...p), 1)} above sea level. ${snowy() ? (d => d ? `Under ${cm(d)} of ${packed[zone[at(...p)]] ? 'packed ' : ''}snow. ` : open[zone[at(...p)]] ? 'Salted, wet. ' : '')(snowAt(at(...p))) : ''}${S[at(...p)] === RAMP ? aboutRamp(p) : ''}Click a second point.`); }
     else { pin(p, first); measure(first, p); first = null; }
     redraw();
   }
@@ -339,9 +350,9 @@ async function start() {
   const hints = { none: 'Click two points on the ground to measure between them.', source: 'Blue was measured, purple is modelled from a curb height, orange was estimated. Click two points to measure.', network: 'Click a red part to see why a robot cannot get there.', curbs: 'Click a curb line for its height.', grip: 'Click the road or the sidewalk for its slope and grip.' };
   let fromOrbit = null, controls;
   function weather() { // snow as the settings say, on everything that is drawn
-    clearFronts(); const y = land.attributes.position, edge = sides.geometry.attributes.position;
+    salt(); const y = land.attributes.position, edge = sides.geometry.attributes.position;
     for (let k = 0; k < vertices; k++) spots[k * 3 + 1] = H[cellOf[k]] * step + snowAt(cellOf[k]); y.needsUpdate = true; for (const [c, k] of rim) edge.setY(c, H[k] * step + snowAt(k)); edge.needsUpdate = true;
-    each((o, k) => { let d = 0, p = 0, w = 0; if (snowy()) for (const c of four(k)) if (open[zone[c]]) w++; else { d += deep[c]; if (zone[c] === winter.packed) p++; } snow[o * 4] = d / 4; snow[o * 4 + 1] = p * 63.75; snow[o * 4 + 2] = w * 63.75; }); snowMap.needsUpdate = true;
+    each((o, k) => { let d = 0, p = 0, w = 0; if (snowy()) for (const c of four(k)) if (open[zone[c]]) w++; else { d += snowAt(c); if (packed[zone[c]]) p++; } snow[o * 4] = Math.round(d / 4 / (2 * winter.deepest) * 255); snow[o * 4 + 1] = p * 63.75; snow[o * 4 + 2] = w * 63.75; }); snowMap.needsUpdate = true;
     far.material.color.set(snowy() ? '#dde2e6' : '#a3aa9c'); trees.dress(); first = null; clear(pins); air(); show(); tell(); for (const c of controls) c.hidden = !snowy();
   }
   change = key => {
@@ -351,8 +362,8 @@ async function start() {
       camera.updateProjectionMatrix(); ui.set('measure', walk ? 'off' : 'on');
     }
     if (key === 'overlay' || key === 'measure') { first = null; clear(pins); ui.say.textContent = state.measure === 'on' || ['curbs', 'network', 'grip'].includes(state.overlay) ? hints[state.overlay] : state.view === 'walk' ? 'Walk with W A S D or the arrow keys, and drag to look around. Turn measuring on to click two points.' : 'Measuring is off.'; }
-    if (key === 'snow') return ui.set('cleared', winter.cleared[['low', 'normal', 'high'].indexOf(state.snow)]);
-    if (key === 'season' || (key === 'cleared' && snowy())) weather();
+    if (key === 'snow') return ui.set('salted', winter.salted[caseOf()]);
+    if (key === 'season' || (['salted', 'roads', 'depth'].includes(key) && snowy())) weather();
     if (key === 'sky') air();
     if (key === 'overlay' || (['climb', 'corners'].includes(key) && state.overlay === 'network')) show();
     redraw();
@@ -368,23 +379,25 @@ async function start() {
   ui.choose('overlay', 'Show', [['none', 'Plain'], ['source', 'Measured?'], ['network', 'Robot network'], ['curbs', 'Curbs'], ['grip', 'Grip']]);
   ui.choose('climb', 'Curb the robot climbs', [[.08, '8 cm'], [.1, '10 cm']]);
   ui.choose('corners', 'Where it crosses streets', [['mapped', 'Corners with a ramp'], ['any', 'Any corner']]);
-  ui.choose('season', 'Season', [['summer', 'Summer'], ['winter', 'Winter, 5 cm snow']]);
-  controls = [ui.choose('snow', 'Winter case', [['low', 'Low grip'], ['normal', 'Normal'], ['high', 'High grip']]), ui.slide('cleared', 'Sidewalks cleared of snow', { show: v => `${percent(v)}, ${Math.floor(v * winter.order.length + .5)} of ${winter.order.length} fronts` })];
+  ui.choose('season', 'Season', [['summer', 'Summer'], ['winter', 'Winter']]);
+  controls = [ui.choose('snow', 'Winter case', [['low', 'Low grip'], ['normal', 'Normal'], ['high', 'High grip']]), ui.slide('salted', 'Sidewalks salted', { show: v => `${percent(v)}, ${Math.floor(v * winter.order.length + .5)} of ${winter.order.length} fronts` }), ui.slide('roads', 'Roads salted', { show: v => { const { streets, real } = streetsFor(v); return `${percent(real)}, ${streets.length} of ${winter.streets.length} streets`; } }), ui.slide('depth', 'Snow depth', { max: winter.deepest, step: .005, show: v => `${(v * 100).toFixed(1)} cm` })];
   ui.choose('sky', 'Sky', [['sun', 'Sun'], ['cloud', 'Overcast']]);
   ui.choose('people', 'People', [['off', 'Off'], ['low', 'Low'], ['normal', 'Normal'], ['busy', 'Busy']], { coming: true });
   ui.choose('cars', 'Cars', [['off', 'Off'], ['normal', 'Normal']], { coming: true });
   // What the robot can climb
   const entry = (cells, tag = 'td') => make('tr', {}, ...cells.map(c => make(tag, { textContent: c }))), climbing = make('div', { id: 'climbing' }); ui.more.append(make('details', { open: !phone }, make('summary', { textContent: 'What the robot has the grip to climb' }), climbing));
-  const fresh = c => winter.winter[c].surfaces['fresh snow']; // the mixes are named by their numbers in fresh snow
-  const mixes = make('table', { id: 'mixes' }, entry(['Grip, fresh snow', 'Drag, fresh snow', 'Climbs in it', ...winter.cleared.map(v => `Within, ${percent(v)} cleared`)], 'th'), ...['low', 'normal', 'high'].flatMap(grip => ['low', 'normal', 'high'].map(drag => {
-    const q = ['low', 'normal', 'high'].map(c => winter.table.find(r => r.grip === grip && r.drag === drag && r.cleared === c)), e = entry([fresh(grip).grip, fresh(drag).drag, climbs(q[0].climb), ...q.map(r => percent(r.within))]); q.forEach((r, k) => { if (r.normal) e.children[3 + k].className = 'normal'; }); return e;
-  })));
+  const fresh = (w, c) => w.cases[c].surfaces['fresh snow']; // the mixes are named by their numbers in fresh snow
+  const mixes = winter.winter.map(w => make('div', {}, make('b', { textContent: `${w.depth * 100} cm of snow` }), make('table', { className: 'mixes' }, entry(['Grip, fresh snow', 'Drag, fresh snow', 'Climbs in it', ...winter.salted.map(v => `Within, ${percent(v)} salted`)], 'th'), ...['low', 'normal', 'high'].flatMap(grip => ['low', 'normal', 'high'].map(drag => {
+    const q = ['low', 'normal', 'high'].map(c => w.table.find(r => r.grip === grip && r.drag === drag && r.salted === c)), e = entry([fresh(w, grip).grip, fresh(w, drag).drag, climbs(q[0].climb), ...q.map(r => percent(r.within))]); q.forEach((r, k) => { if (r.normal) e.children[3 + k].className = 'normal'; }); return e;
+  })))));
+  function dragging() { let under = 0; for (const k of walks) if (!packed[zone[k]] && snowAt(k) * winter.sink > winter.belly) under++; return under ? `On ${percent(under / walks.length)} of it the belly drags in the snow, which is not in these numbers yet.` : 'The belly clears the snow on all of it.'; }
   function tell() { // follows the settings
-    const { surfaces, connected } = rules(), own = snowy() ? winter.cleared[['low', 'normal', 'high'].indexOf(state.snow)] : 0;
-    climbing.replaceChildren(make('table', {}, entry(['On', 'Grip', 'Drag', 'Climbs', 'Sidewalk within'], 'th'), ...Object.entries(surfaces).map(([name, q]) => entry([name, q.grip, q.drag, climbs(q.climb), percent(q.share)]))),
-      make('p', { textContent: snowy() ? `With ${fronts} of ${winter.order.length} fronts cleared, ${percent(within())} of the sidewalk is no steeper than the robot can climb on what lies there. In one connected piece: ${percent(connected)} with ${percent(own)} of the fronts cleared, against ${percent(winter.summer.normal.connected)} in summer.` : `In summer grip is no limit here: ${percent(within())} of the sidewalk is within it, ${percent(connected)} in one connected piece. In winter it is.` }),
+    const surfaces = snowy() ? [WET, FRESH, PACKED, ICE, HIDDEN] : [DRY], whole = winter.winter.map(w => ({ ...w, at: w.cases[state.snow] }));
+    climbing.replaceChildren(make('table', {}, entry(['On', 'Grip', 'Drag', 'Climbs', 'Sidewalk within'], 'th'), ...surfaces.map(k => [winter.names[k], limit(k)]).map(([name, q]) => entry([name, q.grip, q.drag, climbs(q.climb), percent(q.share)]))),
+      make('p', { textContent: snowy() ? `With ${fronts} of ${winter.order.length} fronts salted, ${percent(within())} of the sidewalk is no steeper than the robot can climb on what lies there. ${dragging()}` : `In summer grip is no limit here: ${percent(within())} of the sidewalk is within it, ${percent(winter.summer.connected)} in one connected piece. In winter it is.` }),
+      ...(snowy() ? [make('table', { id: 'depths' }, entry([`This case, ${percent(winter.salted[caseOf()])} of fronts and ${percent(streetsFor(winter.roads).real)} of roads salted`, ...whole.map(w => `${w.depth * 100} cm`)], 'th'), entry(['Climbs in fresh snow', ...whole.map(w => climbs(w.at.surfaces['fresh snow'].climb))]), entry(['Sidewalk within', ...whole.map(w => percent(w.at.within))]), entry([`In one connected piece (summer ${percent(winter.summer.connected)})`, ...whole.map(w => percent(w.at.connected))]))] : []),
       make('small', { textContent: 'Climbs is grip minus drag: the steepest slope that grip alone can push it up. Sidewalk within is the share of all sidewalk no steeper than that, if all of it were in this state. The low case has the least grip and the most drag.' }));
-    if (snowy()) climbing.append(make('details', {}, make('summary', { textContent: 'Every mix of grip, drag and clearing' }), mixes));
+    if (snowy()) climbing.append(make('details', {}, make('summary', { textContent: 'Every mix of grip, drag and salt' }), ...mixes));
   }
   const line = (title, text) => make('li', {}, make('b', { textContent: title }), text);
   const unreal = ui.list(`What is not real here (${limits.length})`, limits.map(i => { const e = line(i.title, i.text); i.links.forEach((q, k) => e.append(k ? ', ' : ' Sources: ', make('a', { href: q.url, target: '_blank', rel: 'noopener', textContent: q.name }))); return e; }), !phone);
@@ -403,7 +416,7 @@ async function start() {
   ui.say.textContent = hints.none;
 
   window.lab = {
-    state, measure, home, within, set: ui.set, surface: p => inside(p) ? SURFACES[S[at(...p)]] : null,
+    state, measure, home, within, salted: () => ({ fronts, streets: salty.map(k => winter.streets[k]) }), set: ui.set, surface: p => inside(p) ? SURFACES[S[at(...p)]] : null,
     look(eye, target) { camera.position.copy(put(eye[0], eye[1], eye[2])); orbit.target.copy(put(target[0], up(target[0], target[2]) + target[1], target[2])); orbit.update(); redraw(); },
     pixel(p) { const v = put(p[0], up(...p), p[1]).project(camera), b = ui.canvas.getBoundingClientRect(); return [b.left + (v.x + 1) / 2 * b.width, b.top + (1 - v.y) / 2 * b.height]; },
     curbs: () => meta.curbs.map(c => c.line).filter(l => l.length > 1).map(l => { const i = (l.length - 1) >> 1, a = l[i], b = l[i + 1]; return [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2]; }),

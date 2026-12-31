@@ -730,6 +730,7 @@ def build():
                         cells={k: dict(all=int((S == i).sum()), elevation_measured=int((M & (S == i)).sum()),
                                         elevation_modelled=int(((Q == MODELLED) & (S == i)).sum()))
                                for i, k in enumerate(names)}),
+        "street_names": {str(f["attributes"]["COMPKEY"]): (f["attributes"]["STNAME_ORD"], f["attributes"]["ARTCLASS"] or 0) for f in streets},
         "curb_height": dict(source="LiDAR", **count([c.source for c in found]),
                             error=f"{again} of {len(measured)} measured curbs repeat within 0.05 m between halves, which "
                                   f"{'meets' if again >= 0.8 * len(measured) else 'misses'} the 80% target; true error unknown",

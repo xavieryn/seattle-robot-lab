@@ -11,6 +11,9 @@ from seattle import ground, seasons, things
 C = ground.CELL
 
 
+DEPTHS = pytest.mark.parametrize("deep", [0.02, 0.05])
+
+
 def street(slope=0.0, n=480, houses=4):
     """A 24 m square: road, 15 cm curb at z = 8, verge, sidewalk from z = 10 to 12, yard, and houses behind it. Uphill to the east."""
     x = z = (np.arange(n) + 0.5) * C
@@ -43,109 +46,175 @@ walk = lambda g: np.isin(g.S, [ground.SIDEWALK, ground.RAMP])
 def made():
     g, houses = street(houses=8)
     plan = seasons.lay(g, houses, [], seed=1)
-    return g, houses, plan, {c: seasons.make(g, houses, [], "winter", c, seed=1, plan=plan) for c in seasons.CASES}
+    return g, houses, plan, {c: seasons.make(g, houses, [], "winter", c, seed=1, plan=plan, roads=0) for c in seasons.CASES}
 
 
 def test_summer_changes_nothing(made):
     g, houses, *_ = made
     s = seasons.make(g, houses, [], "summer")
     assert (s.top == g.H).all() and (s.ride == g.H).all() and (s.grip == np.float32(0.8)).all() and not s.drag.any()
-    assert not s.cleared.any() and not s.ice.any()
+    assert not s.salted.any() and not s.ice.any()
     assert all(a.dtype == np.float32 for a in (s.top, s.ride, s.grip, s.drag))
 
 
-def test_snow_is_5_cm_on_open_flat(made):
-    g, _, _, w = made
+@DEPTHS
+def test_snow_is_as_deep_as_asked_on_open_flat(made, deep):
+    g, houses, plan, _ = made
     flat = (g.S == ground.YARD) | (g.S == ground.VERGE)
-    assert np.median(depth(g, w["normal"])[flat]) == pytest.approx(0.05, abs=0.001)
+    s = seasons.make(g, houses, [], "winter", plan=plan, depth=deep)
+    assert np.median(depth(g, s)[flat]) == pytest.approx(deep, abs=0.001)
 
 
-def test_no_snow_under_a_roof_but_on_open_ground_between_walls():
+def test_two_centimetres_unless_told_otherwise(made):
+    g, _, _, w = made
+    assert seasons.DEPTH == 0.02 and np.median(depth(g, w["normal"])[g.S == ground.YARD]) == pytest.approx(0.02, abs=0.001)
+
+
+@DEPTHS
+def test_no_snow_under_a_roof_but_on_open_ground_between_walls(deep):
     g, houses = street(houses=1)
     houses[0].levels = SimpleNamespace(open=np.array([[True, False]]), cell=12.0, x0=0.0, z0=12.0)
-    d = depth(g, seasons.make(g, houses, [], "winter"))
+    d = depth(g, seasons.make(g, houses, [], "winter", depth=deep))
     row = abs(g.z - 19).argmin()
-    assert d[row, abs(g.x - 5).argmin()] == pytest.approx(0.05, abs=0.002) and d[row, abs(g.x - 18).argmin()] == 0
+    assert d[row, abs(g.x - 5).argmin()] == pytest.approx(deep, abs=0.002) and d[row, abs(g.x - 18).argmin()] == 0
 
 
-def test_snow_hides_curbs_and_is_deeper_in_the_gutter(made):
-    g, _, _, w = made
-    top, k = w["normal"].top, abs(g.z - 8).argmin()
+@DEPTHS
+def test_snow_hides_curbs_and_is_deeper_in_the_gutter(made, deep):
+    g, houses, plan, _ = made
+    s = seasons.make(g, houses, [], "winter", plan=plan, depth=deep, roads=0)
+    k = abs(g.z - 8).argmin()
     step = lambda a: np.ptp(a[k - 4:k + 5, 100])
-    assert step(top) < step(g.H) - 0.02
-    assert np.median(depth(g, w["normal"])[k - 4:k - 1]) > 0.055
+    assert step(s.top) < step(g.H) - 0.4 * deep  # deeper snow hides more
+    assert np.median(depth(g, s)[k - 4:k - 1]) > 1.1 * deep
 
 
-def test_snow_is_thinner_under_evergreens_only():
+@DEPTHS
+def test_snow_is_thinner_under_evergreens_only(deep):
     g, houses = street()
-    d = depth(g, seasons.make(g, houses, [tree(6, 14, True), tree(18, 14, False)], "winter"))
+    d = depth(g, seasons.make(g, houses, [tree(6, 14, True), tree(18, 14, False)], "winter", depth=deep))
     at = lambda x: d[abs(g.z - 13).argmin(), abs(g.x - x).argmin()]
-    assert at(6) == pytest.approx(0.05 * (1 - seasons.UNDER_EVERGREEN), abs=0.002) and at(18) == pytest.approx(0.05, abs=0.002)
+    assert at(6) == pytest.approx(deep * (1 - seasons.UNDER_EVERGREEN), abs=0.001) and at(18) == pytest.approx(deep, abs=0.001)
 
 
-def test_cleared_by_whole_front(made):
+def test_no_snow_at_depth_zero(made):
+    g, houses, plan, _ = made
+    s = seasons.make(g, houses, [], "winter", plan=plan, depth=0)
+    assert (s.top == g.H).all() and not s.drag.any() and set(np.unique(s.surface)) == {seasons.WET, seasons.ICE}
+
+
+def test_salted_by_whole_front(made):
     g, houses, _, w = made
     owner = np.abs(g.x[:, None] - [h.outline.centroid.x for h in houses]).argmin(1)
     for s in w.values():
-        mask = np.where(g.S == ground.SIDEWALK, s.cleared, False)
+        mask = np.where(g.S == ground.SIDEWALK, s.salted, False)
         for k in range(len(houses)):
             strip = mask[(g.S == ground.SIDEWALK) & (owner == k)[None]]
             assert strip.all() or not strip.any()
-        assert not s.cleared[~walk(g)].any()
-        assert (depth(g, s)[s.cleared] == 0).all() and (depth(g, s)[walk(g) & ~s.cleared] > 0.02).all()
+        assert not s.salted[~walk(g)].any()  # no road is salted here
+        assert (depth(g, s)[s.salted] == 0).all() and (depth(g, s)[walk(g) & ~s.salted] > 0.4 * seasons.DEPTH).all()
 
 
-def test_share_of_fronts_cleared(made):
+def test_share_of_fronts_salted(made):
     for case, share in (("low", 0.3), ("normal", 0.5), ("high", 0.75)):
         assert abs(len(made[3][case].fronts) / 8 - share) < 0.1
     g, houses, plan, _ = made
     for share in (0, 1):
-        s = seasons.make(g, houses, [], "winter", seed=1, plan=plan, cleared=share)
-        assert s.cleared[g.S == ground.SIDEWALK].all() if share else not s.cleared.any()
+        s = seasons.make(g, houses, [], "winter", seed=1, plan=plan, salted=share)
+        assert s.salted[g.S == ground.SIDEWALK].all() if share else not s.salted.any()
 
 
-def test_more_clearing_keeps_what_was_cleared(made):
-    low, normal, high = (made[3][c].cleared for c in seasons.CASES)
+def test_more_clearing_keeps_what_was_salted(made):
+    low, normal, high = (made[3][c].salted for c in seasons.CASES)
     assert (low <= normal).all() and (normal <= high).all()
 
 
-def test_a_ramp_is_cleared_only_with_both_fronts_beside_it():
+def test_a_ramp_is_salted_only_with_both_fronts_beside_it():
     g, houses = street(houses=2)
     g.S[(g.z[:, None] > 8 + C) & (g.z[:, None] < 10) & (abs(g.x - 10) < 0.6)] = ground.RAMP
     g.ramps = [SimpleNamespace(id="R", point=(10.0, 8.0), out=(0, 1), run=2.0, width=1.2, slope=0.08)]
     seen = set()
     for seed in range(12):
-        s = seasons.make(g, houses, [], "winter", seed=seed, cleared=0.5)
-        assert len(s.fronts) == 1 and not s.cleared[g.S == ground.RAMP].any()
+        s = seasons.make(g, houses, [], "winter", seed=seed, salted=0.5)
+        assert len(s.fronts) == 1 and not s.salted[g.S == ground.RAMP].any()
         seen.add(tuple(s.fronts))
     assert len(seen) == 2  # the seed decides which front
-    assert seasons.make(g, houses, [], "winter", cleared=1).cleared[g.S == ground.RAMP].all()
+    assert seasons.make(g, houses, [], "winter", salted=1).salted[g.S == ground.RAMP].all()
 
 
-def test_wheels_sink(made):
-    g, _, _, w = made
-    for s in w.values():
-        assert (s.ride <= s.top).all() and (s.ride >= g.H).all()
-    s = w["normal"]
-    yard = g.S == ground.YARD
-    assert np.median((s.top - s.ride)[yard]) == pytest.approx(0.04, abs=0.001)  # 4 of 5 cm
+def two_streets():
+    """Two roads that meet: A along the top, B down the left side, B four times as large."""
+    g, houses = street()
+    g.S[:, :] = ground.YARD
+    g.S[:60], g.S[60:, :160] = ground.ROAD, ground.ROAD
+    g.streets = {1: shapely.LineString([(0, 1.5), (24, 1.5)]), 2: shapely.LineString([(4, 3), (4, 24)]), 3: shapely.LineString([(4, 0), (4, 3)])}
+    g.manifest = dict(street_names={"1": ("A ST", 0), "2": ("B ST", 0), "3": ("B ST", 0)})
+    return g
+
+
+def test_roads_are_salted_by_whole_street():
+    g = two_streets()
+    for share, streets in ((0, []), (0.1, []), (0.8, ["B ST"]), (1, ["A ST", "B ST"])):
+        s = seasons.make(g, [], [], "winter", seed=next(k for k in range(9) if seasons.lay(g, [], [], k).streets[seasons.lay(g, [], [], k).road_order[0]] == "B ST"),
+                         roads=share)
+        assert sorted(s.streets) == streets, share
+        road = g.S == ground.ROAD
+        assert not s.salted[~road].any()
+        for name, spot in (("A ST", (20, 400)), ("B ST", (300, 100))):
+            assert s.salted[spot] == (name in streets)
+        assert (depth(g, s)[s.salted] == 0).all() and (s.surface[road & ~s.salted] != seasons.WET).all()
+
+
+def test_arterials_come_first_then_1st_ave():
+    g = two_streets()
+    first = lambda: {seasons.lay(g, [], [], k).streets[seasons.lay(g, [], [], k).road_order[0]] for k in range(6)}
+    assert first() == {"A ST", "B ST"}  # chance
+    g.manifest["street_names"]["1"] = ("1ST AVE N", 0)
+    assert first() == {"1ST AVE N"}
+    g.manifest["street_names"]["2"] = ("B ST", 2)
+    assert first() == {"B ST"}
+
+
+@DEPTHS
+def test_wheels_sink_in_proportion(made, deep):
+    g, houses, plan, _ = made
+    s = seasons.make(g, houses, [], "winter", plan=plan, depth=deep, roads=0)
+    assert (s.ride <= s.top).all() and (s.ride >= g.H).all()
+    assert np.median((s.top - s.ride)[g.S == ground.YARD]) == pytest.approx(0.8 * deep, abs=0.001)
     assert (s.ride == s.top)[s.surface == seasons.PACKED].all()
+
+
+def test_the_belly_touches_only_in_deep_snow(made):
+    g, houses, plan, _ = made
+    walks = g.S == ground.YARD
+    share = [seasons.make(g, houses, [], "winter", plan=plan, depth=d).belly[walks].mean() for d in (0.02, 0.05, 0.07, 0.08, 0.10)]
+    assert share[0] == 0 and share == sorted(share) and share[2] < 0.05 and share[3] > 0.9  # 0.06 m of clearance, wheels 0.8 of the way in
+    assert not seasons.make(g, houses, [], "winter", plan=plan, depth=0.02).belly.any()  # also not in gutters
+
+
+def test_drag_grows_with_the_snow():
+    fresh = [[seasons.drag("fresh snow", c, d) for d in (0.02, 0.05, 0.10)] for c in range(3)]
+    assert fresh[0] == pytest.approx([0.12, 0.3, 0.6]) and fresh[1] == pytest.approx([0.1, 0.2, 0.4]) and fresh[2] == pytest.approx([0.1, 0.1, 0.2])
+    assert all(seasons.drag("packed snow", c, d) == 0.1 for c in range(3) for d in (0.02, 0.1))  # and never less than on packed snow
+    assert seasons.drag("salted, wet", 0, 0.1) == 0
 
 
 def test_grip_and_drag_belong_to_the_surface(made):
     g, _, _, w = made
     for case, s in w.items():
-        for name, code in (("cleared, wet", seasons.WET), ("fresh snow", seasons.FRESH), ("packed snow", seasons.PACKED), ("ice", seasons.ICE)):
+        for name, code in (("salted, wet", seasons.WET), ("fresh snow", seasons.FRESH), ("packed snow", seasons.PACKED), ("ice", seasons.ICE)):
             on = s.surface == code
             assert on.any() and np.allclose(s.grip[on], s.climb[name].grip) and np.allclose(s.drag[on], s.climb[name].drag)
             assert s.climb[name].climb == pytest.approx(s.climb[name].grip - s.climb[name].drag)
-        assert (s.surface[s.cleared & ~s.ice] == seasons.WET).all()
+        assert (s.surface[s.salted & ~s.ice] == seasons.WET).all()
 
 
 def test_the_worst_case_has_least_grip_and_most_drag(made):
-    low, normal, high = (made[3][c].climb["fresh snow"] for c in seasons.CASES)
+    g, houses, plan, _ = made
+    low, normal, high = (seasons.make(g, houses, [], "winter", c, plan=plan, depth=0.05).climb["fresh snow"] for c in seasons.CASES)
     assert (low.grip, low.drag) == (0.2, 0.3) and (normal.grip, normal.drag) == (0.25, 0.2) and (high.grip, high.drag) == (0.5, 0.1)
     assert low.climb < 0  # stuck on the flat
+    assert made[3]["low"].climb["fresh snow"].climb == pytest.approx(0.08) and made[3]["normal"].climb["fresh snow"].climb == pytest.approx(0.15)  # 2 cm
 
 
 def test_cars_pack_the_middle_of_the_road_only(made):
@@ -153,15 +222,15 @@ def test_cars_pack_the_middle_of_the_road_only(made):
     packed = w["normal"].surface == seasons.PACKED
     assert packed.any() and (g.S[packed] == ground.ROAD).all()
     assert g.z[np.nonzero(packed)[0]].max() < 8 - seasons.PARKED + C
-    assert np.allclose(depth(g, w["normal"])[packed], 0.01, atol=0.001)
+    assert np.allclose(depth(g, w["normal"])[packed], 0.2 * seasons.DEPTH, atol=0.0005)
 
 
-def test_ice_lies_on_cleared_pavement_and_in_gutters_only(made):
+def test_ice_lies_on_salted_pavement_and_in_gutters_only(made):
     g, _, _, w = made
     gutter = (g.S == ground.ROAD) & binary_dilation(g.S == ground.CURB, iterations=round(seasons.GUTTER / C) + 1)
     paved = walk(g) | gutter
     for s in w.values():
-        assert not (s.ice & ~s.cleared & ~gutter).any()
+        assert not (s.ice & ~s.salted & ~gutter).any()
         assert s.ice.sum() / paved.sum() == pytest.approx(0.02, abs=0.004)
         assert np.allclose(s.grip[s.ice], s.climb["ice"].grip)
 
@@ -170,8 +239,8 @@ def test_a_robot_cannot_see_ice(made):
     """Ice changes neither the surface that sensors see nor what the wheels stand on."""
     g, _, plan, w = made
     s = w["normal"]
-    assert (depth(g, s)[s.ice & s.cleared] == 0).all()
-    hidden = s.ice & ~s.cleared
+    assert (depth(g, s)[s.ice & s.salted] == 0).all()
+    hidden = s.ice & ~s.salted
     ring = binary_dilation(hidden, iterations=2) & ~s.ice & (g.S == ground.ROAD)
     assert hidden.any() and abs(np.median(depth(g, s)[hidden]) - np.median(depth(g, s)[ring])) < 0.01
     assert np.allclose(s.drag[hidden], s.climb["fresh snow"].drag)  # the wheel still pushes snow
@@ -180,7 +249,7 @@ def test_a_robot_cannot_see_ice(made):
 def test_same_seed_same_snow(made):
     g, houses, *_ = made
     a, b, c = (seasons.make(g, houses, [], "winter", seed=k) for k in (3, 3, 4))
-    assert all(np.array_equal(getattr(a, k), getattr(b, k)) for k in ("top", "ride", "grip", "drag", "cleared", "ice"))
+    assert all(np.array_equal(getattr(a, k), getattr(b, k)) for k in ("top", "ride", "grip", "drag", "salted", "ice"))
     assert not np.array_equal(a.ice, c.ice)
 
 
@@ -200,23 +269,24 @@ def test_a_curb_is_not_a_slope():
 
 
 def test_share_a_robot_can_climb():
-    """On a 12% hill: fresh snow of the normal case lets nothing climb, cleared wet pavement does, except on ice."""
+    """On a 12% hill under 5 cm: fresh snow of the normal case lets nothing climb, salted wet pavement does, except on ice."""
     g, houses = street(0.12, houses=8)
-    s = seasons.make(g, houses, [], "winter")
+    s = seasons.make(g, houses, [], "winter", depth=0.05)
     area = walk(g)
-    assert s.climb["fresh snow"].share == 0 and s.climb["cleared, wet"].share == 1 and s.climb["ice"].share == 0
-    assert s.within == pytest.approx((s.cleared & ~s.ice).sum() / area.sum())
+    assert s.climb["fresh snow"].share == 0 and s.climb["salted, wet"].share == 1 and s.climb["ice"].share == 0
+    assert s.within == pytest.approx((s.salted & ~s.ice).sum() / area.sum())
     flat, houses = street(0.0)
     assert seasons.make(flat, houses, [], "winter").within == 1
-    assert seasons.make(flat, houses, [], "winter", "low").within < 0.4  # snow stops it on the flat
+    assert seasons.make(flat, houses, [], "winter", "low", depth=0.05).within < 0.4  # snow stops it on the flat
 
 
 def test_table_agrees_with_make(made):
     g, houses, plan, w = made
     rows = seasons.table(g, plan)
+    assert rows != seasons.table(g, plan, 0.05)
     assert len(rows) == 27 and sum(r["normal"] for r in rows) == 1
     for case, s in w.items():
-        row = next(r for r in rows if r["grip"] == r["drag"] == r["cleared"] == case)
+        row = next(r for r in rows if r["grip"] == r["drag"] == r["salted"] == case)
         assert row["within"] == pytest.approx(s.within) and row["climb"] == pytest.approx(s.climb["fresh snow"].climb)
 
 
@@ -231,7 +301,8 @@ def test_steep_roofs_hold_no_snow():
 
 def test_unknown_names_are_refused(made):
     g, houses, *_ = made
-    for bad in (dict(name="autumn"), dict(name="winter", case="worst"), dict(name="winter", cleared=1.5)):
+    for bad in (dict(name="autumn"), dict(name="winter", case="worst"), dict(name="winter", salted=1.5),
+                dict(name="winter", roads=-0.1), dict(name="winter", depth=0.2)):
         with pytest.raises(ValueError):
             seasons.make(g, houses, [], **bad)
 
@@ -250,13 +321,13 @@ def test_the_list_gives_the_values_in_use():
     rows = {r["what"]: r for q in seasons.assumptions() for r in q["rows"]}
     number = lambda t: float(t.rstrip(" %cm")) / (100 if t.endswith(("%", "cm")) else 1)
     three = lambda r: tuple(number(r[c]) for c in ("low", "normal", "high"))
-    for name in ("cleared, wet", "fresh snow", "packed snow", "ice"):
+    for name in ("salted, wet", "fresh snow", "packed snow", "ice"):
         assert three(rows[f"Grip, {name}"]) == pytest.approx(seasons.GRIP[name])
-        assert three(rows[f"Drag, {name}"]) == pytest.approx(seasons.DRAG[name])
+        assert three(rows[f"Drag, {name}" + (" of 5 cm" if name == "fresh snow" else "")]) == pytest.approx(seasons.DRAG[name])
     assert number(rows["Grip, dry concrete"]["normal"]) == seasons.GRIP["dry concrete"][1]
-    assert three(rows["Fronts cleared"]) == pytest.approx(seasons.CLEARED)
-    for what, value in (("Ice on pavement", seasons.ICE_SHARE), ("Snow depth", seasons.DEPTH), ("Wheels sink", seasons.SINK * seasons.DEPTH),
-                        ("Snow under evergreens", seasons.UNDER_EVERGREEN), ("Packed snow depth", (1 - seasons.SINK) * seasons.DEPTH),
+    assert three(rows["Fronts salted"]) == pytest.approx(seasons.SALTED)
+    for what, value in (("Ice on pavement", seasons.ICE_SHARE), ("Snow depth", seasons.DEPTH), ("Wheels sink", seasons.SINK), ("Roads salted", seasons.ROADS),
+                        ("Snow under evergreens", seasons.UNDER_EVERGREEN), ("Packed snow depth", 1 - seasons.SINK), ("Belly above the wheels' ground", seasons.BELLY),
                         ("Gutter width", seasons.GUTTER), ("Lane that cars pack", seasons.PARKED), ("Roofs hold snow up to", seasons.STEEP_ROOF)):
         assert number(rows[what]["normal"]) == pytest.approx(value), what
 
@@ -270,8 +341,8 @@ def test_block_snow(g, real, winter):
     away = ~binary_dilation(g.S == ground.CURB, iterations=20) & ~things.blocked(g, real[0], [])
     for t in real[1]:
         away[np.hypot(g.x[None] - t.x, g.z[:, None] - t.z) < t.crown_m / 2 + 0.6] = False
-    assert np.median(d[away & np.isin(g.S, [ground.VERGE, ground.YARD])]) == pytest.approx(0.05, abs=0.001)
-    assert d.min() >= 0 and d.max() < 0.12 and (d[things.blocked(g, real[0], [])] == 0).all()
+    assert np.median(d[away & np.isin(g.S, [ground.VERGE, ground.YARD])]) == pytest.approx(seasons.DEPTH, abs=0.001)
+    assert d.min() >= 0 and d.max() <= 2 * seasons.DEPTH + 1e-6 and (d[things.blocked(g, real[0], [])] == 0).all()
 
 
 @pytest.mark.network
@@ -280,19 +351,19 @@ def test_block_fronts(g, real, winter):
     i, j = np.nonzero(g.S == ground.SIDEWALK)
     i, j = i[::37], j[::37]
     owner = np.array([shapely.distance(shapely.points(g.x[j], g.z[i]), b.outline) for b in real[0]]).argmin(0)
-    for case, share in zip(seasons.CASES, seasons.CLEARED):
+    for case, share in zip(seasons.CASES, seasons.SALTED):
         s = winter[1][case]
-        by = [s.cleared[i[owner == k], j[owner == k]] for k in np.unique(owner)]
+        by = [s.salted[i[owner == k], j[owner == k]] for k in np.unique(owner)]
         assert all(c.all() or not c.any() for c in by)
         assert abs(np.mean([c.any() for c in by]) - share) < 0.1
 
 
 @pytest.mark.network
-def test_block_ramps_stay_uncleared_more_often(g, winter):
+def test_block_ramps_stay_unsalted_more_often(g, winter):
     for r in g.ramps:
         i, j = np.nonzero(g.S == ground.RAMP)
         own = np.hypot(g.x[j] - r.point[0], g.z[i] - r.point[1]).argsort()[:200]
-        c = winter[1]["normal"].cleared[i[own], j[own]]
+        c = winter[1]["normal"].salted[i[own], j[own]]
         assert c.all() or not c.any(), r.id
 
 
@@ -313,3 +384,14 @@ def test_block_shares(g, winter):
     parts = [seasons.connected(g, plan, cases[c]) for c in seasons.CASES]
     assert whole == pytest.approx(1330 / 1870, abs=0.02)  # as the network without snow
     assert all(p <= min(whole, cases[c].within) + 0.01 for p, c in zip(parts, seasons.CASES))
+
+
+@pytest.mark.network
+def test_block_roads(g, winter):
+    """1st Ave N first. The city marks no street here as an arterial."""
+    plan, cases = winter
+    assert plan.streets[plan.road_order[0]] == "1ST AVE N" and set(plan.streets) == {"1ST AVE N", "ALOHA ST", "WARD ST", "WARREN AVE N"}
+    assert not any(c for _, c in g.manifest["street_names"].values())
+    s = cases["normal"]
+    road = g.S == ground.ROAD
+    assert "1ST AVE N" in s.streets and 0.3 < s.salted[road].mean() < 0.7

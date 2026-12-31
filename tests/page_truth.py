@@ -148,9 +148,12 @@ houses = things.buildings(fetch.layer("buildings"), fetch.lidar(), low_ground)
 out["yards"] = some(deep(~things.blocked(low_ground, houses, []) & (S == ground.BUILDING), 0.2), 400)
 
 # Winter, normal case: how deep the snow lies at places known without the model, and which fronts are bare
-plan = seasons.lay(low_ground := SimpleNamespace(**vars(low_ground), ramps=[SimpleNamespace(id=k["id"], point=k["point"], out=k["out"], run=k["run"]) for k in placed]), houses,
+saved = json.loads((ROOT / "build/manifest.json").read_text())
+streets = {f["attributes"]["COMPKEY"]: f["geometry"] for f in fetch.layer("streets")}
+plan = seasons.lay(low_ground := SimpleNamespace(**vars(low_ground), streets=streets, manifest=saved, ramps=[SimpleNamespace(id=k["id"], point=k["point"], out=k["out"], run=k["run"]) for k in placed]), houses,
                    [SimpleNamespace(**t) for t in trees])
 season = seasons.make(low_ground, houses, [], "winter", plan=plan)
+salty = set(season.streets)
 gone = {b.id for b in houses if b.id in season.fronts}
 from_curb = distance_transform_edt(S != ground.CURB) * ground.CELL
 from_road_edge = distance_transform_edt(S == ground.ROAD) * ground.CELL
@@ -171,14 +174,30 @@ swept = np.array([b.id in gone for b in houses])[near]
 clean, left = np.zeros(H.shape, bool), np.zeros(H.shape, bool)
 clean[i[sure & swept], j[sure & swept]] = left[i[sure & ~swept], j[sure & ~swept]] = True
 out["swept"], out["unswept"] = some(clean, 80), some(left, 80)
-out["snow"] = [dict(at=q, depth=0.05) for q in some(even & lawn, 60)] + [dict(at=q, depth=0.05) for q in out["unswept"][:30]] \
-    + [dict(at=q, depth=0.0) for q in out["swept"][:30]] + [dict(at=q, depth=0.01) for q in some(even & (from_road_edge > seasons.PARKED + 0.3), 30)] \
-    + [dict(at=q, depth=0.05) for q in some(even & (S == ground.ROAD) & (from_road_edge < seasons.PARKED - 0.3) & (from_curb > 0.8), 30)]
+# Which street a piece of road belongs to, from the city's lines; clearly so, not in a crossing
+road = even & (S == ground.ROAD)
+i, j = np.nonzero(road)
+pick = r.choice(len(i), 4000, replace=False)
+i, j = i[pick], j[pick]
+names = sorted({f["attributes"]["STNAME_ORD"] for f in fetch.layer("streets")})
+lines = [shapely.union_all([f["geometry"] for f in fetch.layer("streets") if f["attributes"]["STNAME_ORD"] == q]) for q in names]
+away = np.array([shapely.distance(shapely.points(x[j], z[i]), q) for q in lines])
+sure = np.sort(away, 0)[1] > 12
+wet = np.array([q in salty for q in names])[away.argmin(0)]
+wet_road, white_road = np.zeros(H.shape, bool), np.zeros(H.shape, bool)
+wet_road[i[sure & wet], j[sure & wet]] = white_road[i[sure & ~wet], j[sure & ~wet]] = True
+out["wet_road"], out["white_road"], out["streets"] = some(wet_road, 60), some(white_road, 60), sorted(salty)
+# depth: share of what lies on open flat ground
+out["snow"] = [dict(at=q, depth=1) for q in some(even & lawn, 60)] + [dict(at=q, depth=1) for q in out["unswept"][:30]] \
+    + [dict(at=q, depth=0) for q in out["swept"][:30] + out["wet_road"][:30]] \
+    + [dict(at=q, depth=0.2) for q in some(white_road & (from_road_edge > seasons.PARKED + 0.3), 30)] \
+    + [dict(at=q, depth=1) for q in some(white_road & (from_road_edge < seasons.PARKED - 0.3) & (from_curb > 0.8), 30)]
 sunny, shade = lighting(LOW_SUN, 160)
 fresh = lawn & (rough > 0.5)
 out["bright"], out["dim"] = some(sunny & fresh, 60), some(shade & fresh, 60)
-patch = deep(season.ice & season.cleared, 0.1)
-out["ice"], out["no_ice"] = some(patch & bare, 60), some(deep(season.cleared & ~season.ice, 0.3) & bare, 80)
+on_walk = season.salted & (S == ground.SIDEWALK)
+patch = deep(season.ice & on_walk, 0.1)
+out["ice"], out["no_ice"] = some(patch & bare, 60), some(deep(on_walk & ~season.ice, 0.3) & bare, 80)
 walkable = bare & (S == ground.SIDEWALK) & deep(S == ground.SIDEWALK, 0.2) & ~season.ice
 steep = plan.slope * seasons.SLOPE_STEP
 out["climbs"] = some(walkable & deep(steep <= season.grip - season.drag, 0.2), 60)
@@ -198,6 +217,8 @@ for q in b_points[r.choice(len(b_points), 3000, replace=False)]:
     around = b_points[np.hypot(b_points[:, 0] - q[0], b_points[:, 1] - q[1]) < 2]
     if len(around) > 12 and np.ptp(around[:, 2]) < 0.2 and len(out["roofs"]) < 60 and clear_to_sun(q):
         out["roofs"].append([float(q[0]), float(q[1]), float(q[2]) - low])
-out["within"] = {c: seasons.make(low_ground, houses, [], "winter", c, plan=plan).within for c in seasons.CASES}
-out["mixed"] = {str(v): seasons.make(low_ground, houses, [], "winter", plan=plan, cleared=v).within for v in (0, 0.17, 0.62, 1)}
+make = lambda case="normal", **more: seasons.make(low_ground, houses, [], "winter", case, plan=plan, **more).within
+out["within"] = {c: make(c) for c in seasons.CASES}
+out["mixed"] = [dict(set=dict(salted=a, roads=b, depth=c), within=make(salted=a, roads=b, depth=c))
+                for a, b, c in ((0, 0.5, 0.02), (0.17, 0, 0.035), (0.62, 1, 0.05), (1, 0.3, 0.1), (0.5, 0.5, 0))]
 print(json.dumps(out))

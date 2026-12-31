@@ -229,32 +229,35 @@ def test_network_file_is_usable_at(g, written):
 
 @pytest.mark.network
 def test_snow_file_gives_every_season(g, winter, written):
-    """What the page works out from the file is what seasons.make says, for any share of fronts cleared."""
+    """What the page works out from the file is what seasons.make says, for any depth and any share salted."""
     plan, meta = export.read_snow(written), json.loads((written / "meta.json").read_text())["seasons"]
     own, cases = winter
-    assert np.allclose(plan.depth, own.depth, atol=1e-6)
-    for k in ("zone", "ice", "slope", "needs", "order", "fronts"):
-        assert np.array_equal(getattr(plan, k), getattr(own, k)) if k in ("zone", "ice", "slope") else getattr(plan, k) == getattr(own, k), k
+    assert np.allclose(plan.drape, own.drape, atol=1e-6) and np.allclose(plan.cover, own.cover, atol=1e-6)
+    for k in ("zone", "ice", "slope"):
+        assert np.array_equal(getattr(plan, k), getattr(own, k)), k
+    for k in ("needs", "order", "fronts", "streets", "road_order", "road_cells"):
+        assert getattr(plan, k) == getattr(own, k), k
+    assert [w["depth"] for w in meta["winter"]] == [0.02, 0.05] and all(len(w["table"]) == 27 for w in meta["winter"])
     for case in seasons.CASES:
-        s, row = cases[case], meta["winter"][case]
-        assert row["within"] == pytest.approx(s.within, abs=5e-4) and row["fronts"] == len(s.fronts)
+        s, row = cases[case], meta["winter"][0]["cases"][case]
+        assert row["within"] == pytest.approx(s.within, abs=5e-4) and (row["fronts"], row["streets"]) == (len(s.fronts), s.streets)
         assert row["connected"] == pytest.approx(seasons.connected(g, own, s), abs=5e-4)
-        assert row["surfaces"]["fresh snow"]["climb"] == pytest.approx(s.climb["fresh snow"].climb)
         assert {n: r["share"] for n, r in row["surfaces"].items()} == pytest.approx({n: q.share for n, q in s.climb.items()}, abs=5e-4)
-    assert len(meta["table"]) == 27 and meta["cleared"] == list(seasons.CLEARED)
+        assert row["within"] >= meta["winter"][1]["cases"][case]["within"]  # deeper snow is never easier
 
 
 @pytest.mark.network
-def test_drawn_snow_is_close(g, real, winter, written):
-    """The triangles follow the snow. Where a cleared front ends its edge lies within 0.1 m of its place, so there the height may
+@pytest.mark.parametrize("deep", [0.02, 0.05])
+def test_drawn_snow_is_close(g, real, winter, written, deep):
+    """The triangles follow the snow. Where salt ends its edge lies within 0.1 m of its place, so there the height may
     still be that of the other side."""
     H = np.pad(export.read_grid(written)[0], ((0, 1), (0, 1)), mode="edge")
     verts, tris = export.read_ground(written)
-    s = winter[1]["normal"]
+    s = seasons.make(g, [], [], "winter", plan=winter[0], depth=deep)
     depth = np.pad(s.top - g.H, ((0, 1), (0, 1)), mode="edge")
     seen = ~things.blocked(g, real[0], [])
     r = np.random.default_rng(2)
-    border = binary_dilation(np.abs(np.gradient(s.cleared.astype(float))).max(0) > 0, iterations=2)
+    border = binary_dilation(np.abs(np.gradient(s.salted.astype(float))).max(0) > 0, iterations=2)
     miss = lambda at: np.abs(heights_of(verts, tris, H + depth, at) - s.top[tuple(at.T)])
     assert miss(r.permutation(np.argwhere(seen & ~border))[:20000]).max() < 0.032
     beside = binary_dilation(border, iterations=3) & ~border

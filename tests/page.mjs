@@ -118,12 +118,16 @@ try {
     const spots = truth.snow.map(q => q.at), rest = [...truth.walls.map(w => w.roof), ...truth.walls.map(w => w.ground)], curbLine = JSON.stringify([found, guessed]);
     const heights = async (to, list, only) => (await drawn(list.map(to))).map(q => only && q?.what !== only ? NaN : q?.y), measured = () => run(`lab.measure(...${curbLine})`);
     let to = await look('none'); const before = await heights(to, spots, 'ground'), roofs = await heights(to, rest), was = await measured(), bare = await at(to, truth.roofs);
-    await run('lab.set("season", "winter")'); to = await look('none'); const after = await heights(to, spots, 'ground'), miss = after.map((y, k) => Math.abs(y - before[k] - truth.snow[k].depth)).filter(Number.isFinite);
+    await run('lab.set("season", "winter")'); to = await look('none'); const after = await heights(to, spots, 'ground'), miss = after.map((y, k) => Math.abs(y - before[k] - truth.snow[k].depth * .02)).filter(Number.isFinite);
     check(miss.length > 150 && Math.max(...miss) < .012, 'snow is drawn as deep as it should lie', `${miss.length} places, worst ${(Math.max(...miss) * 100).toFixed(1)} cm off`);
+    for (const d of [.05, .1]) { await run(`lab.set("depth", ${d})`); const list = await heights(to, spots, 'ground'), off = list.map((y, k) => Math.abs(y - before[k] - truth.snow[k].depth * d)).filter(Number.isFinite); check(off.length > 150 && Math.max(...off) < .012 + d * .2, `also at ${d * 100} cm`, `worst ${(Math.max(...off) * 100).toFixed(1)} cm off`); }
+    check(/belly drags/.test(await run('document.querySelector("#climbing").textContent')), 'in 10 cm of snow the page says the belly drags'); await run('lab.set("depth", .02)'); check(/belly clears/.test(await run('document.querySelector("#climbing").textContent')), 'in 2 cm it clears');
+    const wetRoad = await at(to, truth.wet_road), whiteRoad = await at(to, truth.white_road), split = (middle(wetRoad.map(light)) + middle(whiteRoad.map(light))) / 2;
+    check(middle(whiteRoad.map(light)) > middle(wetRoad.map(light)) * 1.3 && share(wetRoad, c => light(c) < split) > .9 && share(whiteRoad, c => light(c) > split) > .9 && (await run('lab.salted()')).streets.sort().join() === truth.streets.join(), 'salted streets are bare, the others white', `${percent(share(wetRoad, c => light(c) < split))} and ${percent(share(whiteRoad, c => light(c) > split))}: ${truth.streets.join(', ')}`);
     const now = await heights(to, rest), is = await measured(); check(now.slice(0, truth.walls.length).every((y, k) => y === roofs[k]), 'winter moves no building');
     check(is.distance === was.distance && is.rise === was.rise && is.slope === was.slope, 'winter changes no curb measurement');
     const swept = await at(to, truth.swept), kept = await at(to, truth.unswept), dark = c => light(c) < 390;
-    check(share(swept, dark) > .95 && share(kept, c => !dark(c)) > .95, 'cleared fronts are bare, the others white', `${percent(share(swept, dark))} and ${percent(share(kept, c => !dark(c)))}`);
+    check(share(swept, dark) > .95 && share(kept, c => !dark(c)) > .95, 'salted fronts are bare, the others white', `${percent(share(swept, dark))} and ${percent(share(kept, c => !dark(c)))}`);
     const bright = await at(to, truth.bright), dim = await at(to, truth.dim), line = (middle(bright.map(light)) + middle(dim.map(light))) / 2;
     check(middle(bright.map(light)) > middle(dim.map(light)) * 1.1 && share(bright, c => light(c) > line) > .85 && share(dim, c => light(c) < line) > .85, 'shadows fall away from the midday sun of January', `${percent(share(bright, c => light(c) > line))} and ${percent(share(dim, c => light(c) < line))}`);
     const p = truth.roofs.map(to), top = await drawn(p), white = await colours(p.filter((_, k) => top[k]?.what === 'building'));
@@ -137,16 +141,17 @@ try {
     check(share(up, c => c[1] > c[0] * 1.1) > .9 && share(slip, c => c[0] > c[1] * 1.2) > .9 && share(marked, purple) > .85 && purple(key.ice), 'the grip view shows where it can climb, where not, and ice', `${percent(share(up, c => c[1] > c[0] * 1.1))}, ${percent(share(slip, c => c[0] > c[1] * 1.2))}, ${percent(share(marked, purple))}`);
     const shares = {}; for (const c of ['low', 'normal', 'high']) { await run(`lab.set("snow", "${c}")`); shares[c] = await run('lab.within()'); }
     check(Object.entries(truth.within).every(([c, v]) => Math.abs(shares[c] - v) < 1e-6), 'the page and Python agree on what can be climbed, in every case', Object.values(shares).map(v => percent(v)).join(' '));
-    await run('lab.set("snow", "normal")'); const mixed = []; for (const v of Object.keys(truth.mixed)) { await run(`lab.set("cleared", ${v})`); mixed.push(await run('lab.within()')); }
-    check(Object.values(truth.mixed).every((v, k) => Math.abs(mixed[k] - v) < 1e-6), 'and for any share of fronts cleared', mixed.map(percent).join(' '));
-    await run('lab.set("cleared", 0); lab.set("overlay", "none")'); const walks = [...truth.swept, ...truth.unswept], covered = await at(to, walks); await run('lab.set("cleared", 1)'); const all = await at(to, walks), darker = all.map((c, k) => light(c) / light(covered[k])); // each place against itself: some are in the sun
+    await run('lab.set("snow", "normal")'); const mixed = []; for (const q of truth.mixed) { await run(Object.entries(q.set).map(([k, v]) => `lab.set("${k}", ${v})`).join(';')); mixed.push(await run('lab.within()')); }
+    check(truth.mixed.every((q, k) => Math.abs(mixed[k] - q.within) < 1e-6), 'and for other shares and depths', mixed.map(percent).join(' ')); await run('lab.set("roads", .5); lab.set("depth", .02)');
+    await run('lab.set("salted", 0); lab.set("overlay", "none")'); const walks = [...truth.swept, ...truth.unswept], covered = await at(to, walks); await run('lab.set("salted", 1)'); const all = await at(to, walks), darker = all.map((c, k) => light(c) / light(covered[k])); // each place against itself: some are in the sun
     check(share(darker, v => v < .85) > .97, 'the slider clears nothing at 0 and all at 100%', `${percent(share(darker, v => v < .85))} of places turn dark, middle ${middle(darker).toFixed(2)}`);
     await run('lab.set("snow", "normal"); lab.set("sky", "cloud")'); const flatLight = await at(to, truth.bright), flatDim = await at(to, truth.dim);
     check(Math.abs(middle(flatLight.map(light)) - middle(flatDim.map(light))) < middle(flatLight.map(light)) * .06, 'under clouds there are no shadows'); await run('lab.set("sky", "sun")');
-    const table = await run('document.querySelector("#climbing").textContent'), meta = JSON.parse(readFileSync(join(web, 'data/meta.json'), 'utf8')).seasons, own = meta.winter.normal;
-    check(Object.entries(own.surfaces).every(([k, q]) => table.includes(k + q.grip + q.drag)) && table.includes(`${percent(own.connected)} with 50%`) && await run('document.querySelectorAll("#mixes td").length === 54 && document.querySelectorAll("#mixes .normal").length === 1 && document.querySelector("#mixes .normal").parentElement.textContent.startsWith("0.250.25%")'), 'the table shows grip, drag and climb, and marks the normal case');
+    const table = await run('document.querySelector("#climbing").textContent'), meta = JSON.parse(readFileSync(join(web, 'data/meta.json'), 'utf8')).seasons, [two, five] = meta.winter.map(w => w.cases.normal);
+    const normals = await run('[...document.querySelectorAll(".mixes .normal")].map(e => [...e.parentElement.children].slice(0, 3).map(c => c.textContent).join(""))');
+    check(Object.entries(two.surfaces).every(([k, q]) => table.includes(k + q.grip + q.drag)) && ['within', 'connected'].every(k => table.includes(percent(two[k]) + percent(five[k]))) && normals.join() === '0.250.115%,0.250.25%', 'the tables show grip, drag and climb at 2 and 5 cm, and mark the normal case');
     await run('lab.set("season", "summer")'); to = await look('none'); const back = await heights(to, spots, 'ground'), roofNow = await at(to, truth.roofs);
-    check(back.every((y, k) => Object.is(y, before[k])) && roofNow.length === bare.length && await run('[...document.querySelectorAll(".setting")].filter(s => s.hidden).length === 2'), 'summer comes back as it was');
+    check(back.every((y, k) => Object.is(y, before[k])) && roofNow.length === bare.length && await run('[...document.querySelectorAll(".setting")].filter(s => s.hidden).length === 4'), 'summer comes back as it was');
   }
   { // A click on open ground inside a building outline gives that spot, not one behind it
     let tried = 0, worst = 0; const step = Math.ceil(truth.yards.length / 60);
@@ -176,7 +181,7 @@ try {
   for (const name of ['City of Seattle', 'USGS 3DEP', 'Elm Street Lab', '2021-04-13']) check(body.includes(name), 'credits name ' + name);
 
   // Settings
-  check(await run('Object.keys(lab.state).sort().join()') === 'cars,cleared,climb,corners,measure,overlay,people,season,sky,snow,view', 'one state object holds every setting');
+  check(await run('Object.keys(lab.state).sort().join()') === 'cars,climb,corners,depth,measure,overlay,people,roads,salted,season,sky,snow,view', 'one state object holds every setting');
   check(await run('[...document.querySelectorAll(".coming")].length === 2 && [...document.querySelectorAll(".coming :is(button, input)")].every(e => e.disabled)'), 'what is not built is disabled');
   await run('lab.set("overlay", "network")'); const rows = JSON.parse(readFileSync(join(web, "data/meta.json"), "utf8")).network, told = [];
   for (const row of rows) { await run(`lab.set("climb", ${row.climb_m}); lab.set("corners", "${row.corners}")`); told.push(await run('document.querySelector(".legend").textContent')); }
