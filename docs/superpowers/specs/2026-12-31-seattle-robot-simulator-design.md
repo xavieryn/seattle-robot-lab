@@ -17,7 +17,8 @@ Why: it is an entry for Daniel Pelaez's OpenStreet3D challenge ($1,000 to anyone
 - Everything at real scale, with real measurements a visitor can take.
 - Different seasons, with snow modeled.
 - Winter is 5 cm of snow, with some places cleared.
-- 100 test deliveries in each season.
+- 100 robots in each test: one delivery each, in every season.
+- Reuse good things from the web wherever the license allows, instead of making them by hand.
 - People walking and cars, as settings a visitor can change, to see how everything works together (added after approval).
 - The project goes on whatever Daniel says about the challenge.
 - As real as possible. When realism and looks or speed conflict, realism wins.
@@ -132,7 +133,7 @@ Claude's call: the main season comparison runs with people and cars off, so the 
 - **Plus one planner** that does not learn, as a reference for what is possible.
 - **Clutter:** random boxes are reshuffled in practice and are the same for all robot kinds. Elm Street's robots scored 46 when they practiced among fixed objects and 61 with shuffled boxes, so fixed clutter could hide the season effect.
 - **Split:** practice blocks and test blocks don't overlap. The test set is chosen before training.
-- **Test:** 100 fixed deliveries of 30 to 200 m, identical in every season. With 100, one robot's score can be off by about 10 points through luck, so results compare the same deliveries season by season, average at least 3 robots, and show the spread. Crossing is allowed at marked crosswalks and at corners with a mapped curb ramp, never mid-block. A delivery ends on the sidewalk in front of a building, not at a door, because doors and front steps are not in the data.
+- **Test:** 100 robots, each with its own fixed delivery of 30 to 200 m, identical in every season. All 100 share one trained brain per run, and don't see each other, so one crash can't change another's score. The page can show all 100 at once. With 100, one robot's score can be off by about 10 points through luck, so results compare the same deliveries season by season, average at least 3 robots, and show the spread. Crossing is allowed at marked crosswalks and at corners with a mapped curb ramp, never mid-block. A delivery ends on the sidewalk in front of a building, not at a door, because doors and front steps are not in the data.
 - **Outcomes:** arrived, hit, stuck, tipped, late, left the sidewalk. Sliding alone does not end a delivery, or winter would lose by definition. It is counted separately: more than 0.5 m of movement the wheels did not command.
 - **Headline:** deliveries finished out of 100, summer against winter, for robots 2 and 3. Whatever comes out is what gets published, including no difference.
 
