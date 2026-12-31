@@ -177,6 +177,23 @@ def test_evergreen_cherry():        assert tree(genus="Prunus", species="lauroce
 - [ ] **Step 4: Run the tests.** Expected: PASS.
 - [ ] **Step 5: Commit** `feat: buildings and street trees from public data`
 
+### Task 4b: Real photos on the buildings
+
+Added after the scout found 44 street-level 360 photos inside the block (KartaView sequence 11411401, 2023-04-26, CC BY-SA 4.0, 13000 x 6500).
+
+**Files:** Create `seattle/photos.py`, `tests/test_photos.py`, `web/data/photos/LICENSE.md`
+
+**Interfaces:**
+- Produces: `photos.fetch() -> list[Photo]` (cached in `data/raw/photos`), `photos.solve(photo, g, buildings, points) -> Pose(x, y, z, yaw, pitch, roll, error_px, source)`, `photos.facade(building, side, poses) -> image | None`.
+
+- [ ] **Step 1: Write the failing tests:** a made-up scene with a known pose is recovered within 0.10 m and 0.2 degrees; a photo that can't be solved gives no texture instead of a wrong one; every texture file has a credit line.
+- [ ] **Step 2: Solve poses** by matching photos to each other and to LiDAR and building edges. Report the error for all 44; use only those under 10 px at full size.
+- [ ] **Step 3: Pilot on ONE building.** Stop and show the orchestrator before doing the rest.
+- [ ] **Step 4: Texture the sides a photo really sees.** The rest stays plain, never filled with invented windows. Leave out people, cars and readable plates.
+- [ ] **Step 5: Compare curbs:** where a photo shows a curb clearly, estimate its height from the solved pose, as a second opinion on Task 2.
+- [ ] **Step 6: Keep textures in `web/data/photos/` under CC BY-SA 4.0**, credited "© Grab and KartaView Contributors", apart from the code.
+- [ ] **Step 7: Commit** `feat: real facades from open street photos`
+
 ### Task 5: See it and measure it
 
 **Files:** Create `seattle/export.py`, `web/index.html`, `web/main.js`, `tests/test_export.py`, `tests/page.mjs`
