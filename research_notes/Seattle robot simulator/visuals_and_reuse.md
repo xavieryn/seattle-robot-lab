@@ -272,3 +272,41 @@ Checked, nothing to use: speed humps, speed cushions, radar signs, miscellaneous
 Wall material: no open parcel-wide field found. King County's assessor residential extract is said to have a brick/stone percentage (from memory; download terms not readable): not verified.
 
 Overhead wires and poles: items 4 and 5 are the open City Light layers. No crossarm or cable-count data found; those are invented.
+
+## 8. A real restaurant for the delivery test
+
+Method (2026-12-31): OpenStreetMap via Overpass (ODbL) for places and walk network; own shortest path on sidewalks and crossings, stairs excluded; street names and crossings matched to the city `Seattle_Streets_1`; curb ramps from `Curb_Ramps_(Active)` (in service); grades from USGS 3DEP point service https://epqs.nationalmap.gov/v1/json sampled every 10 m, measured over 20 m. Routes end at the sidewalk nearest the block centre (not at a chosen house). Scripts: scratchpad only. Grades are model estimates, not survey.
+
+### Candidates (nearest to the block; all are south or south-west and about 30 m lower)
+
+| Place | Address | Coordinates | OSM tags | Exists? (one search each, results list only; pages not opened) |
+|---|---|---|---|---|
+| Yummy Teriyaki | 622 1st Ave N (from listing) | 47.625307, -122.355235 | fast_food, teriyaki;korean, takeaway=yes, checked 2023-11 | **Uncertain**: listings and delivery pages exist, one MapQuest snapshot says Closed |
+| Orange Goose Coffee | 2 W Roy St | 47.625816, -122.357027 | cafe, We-Fr 07:00-15:00, Sa-Su 08:00-15:00, checked 2026-06 | Yes: 2026 articles (e.g. https://www.tastingtable.com/2149734/seattle-queen-anne-coffee-shop-orange-goose/ ) |
+| Shiki | 4 W Roy St | 47.625810, -122.357142 | japanese restaurant, We-Su 17:00-21:00, checked 2025-07 | Probably; small sit-down, takeaway not confirmed |
+| Pressed Juicery | 604 1st Ave N | 47.625082, -122.355187 | juice, takeaway=yes | **Closed**: MyNorthwest, July 2026 https://mynorthwest.com/local/pressed-juicery-closes-seattle/4257198 . OSM is stale |
+| Caffe Ladro | 600 Queen Anne Ave N | 47.625352, -122.356509 | coffee_shop, Mo-Su 07:00-16:00 | Yes (listings); takeaway ordering not confirmed |
+
+Further, takeaway=yes: Sal Y Limón, 10 Mercer St (47.624695, -122.356253), 534 m; Dos Chamucos, 550 Queen Anne Ave N (47.624466, -122.356572). Neither searched.
+
+### Routes to the block centre
+
+| From | Route | Length | Climb (gross) | Metres over 8% / 12% / 15% | Max 20 m grade | Crossings |
+|---|---|---|---|---|---|---|
+| Yummy Teriyaki, shortest | Roy, Valley, Warren Ave N | 495 m | 33 m | 170 / 130 / 80 | 18% | 5 |
+| Yummy Teriyaki, gentle | Roy, W Queen Anne Drwy, 1st Ave W, W Aloha, Aloha | 697 m | 34 m | 190 / 10 / 0 | 15% | 9 |
+| Orange Goose, shortest (= Shiki) | Queen Anne Ave N, Aloha | 397 m | 33 m | 220 / 140 / 60 | 16% | 4 |
+| **Orange Goose, gentle** | W Queen Anne Drwy, 1st Ave W, W Aloha, Aloha, Warren Ave N | **543 m** | 34 m | 190 / **10** / 10 | 18% (one short spot) | 7 |
+| Caffe Ladro, shortest | Queen Anne Ave N, Valley, 1st Ave N, Aloha | 409 m | 33 m | 180 / 130 / 100 | 20% | 4 |
+| Sal Y Limón, shortest | Mercer, Queen Anne Ave N, 1st Ave N, Aloha | 534 m | 35 m | 170 / 140 / 120 | 20% | 4 |
+| Pressed Juicery, shortest | as Yummy | 512 m | - | not sampled | - | 5 |
+
+City `SLOPE_PCT` (block average) on the steepest streets used: Warren Ave N 18, 1st Ave N 17, Queen Anne Ave N 15. So the direct routes really are steep.
+
+### Recommendation: Orange Goose Coffee, gentle route
+- Open in 2026, morning-to-15:00 hours, long flat-to-moderate legs; avoids the 12-15% blocks except one spot.
+- Crossings: 7 (one signalised arterial; six unmarked). Curb ramps within 6 m: 11 of 14 corners; one corner 8.6 m away; one 7 m crossing near -122.35804, 47.62713 on the W Aloha / 1st Ave W corner has **no city ramp within 40 m** (perhaps an alley or driveway apron: check in the KartaView photos or aerial).
+- Model box: lon **-122.35867 to -122.35343**, lat **47.62545 to 47.62822** (about 393 x 308 m; includes the 160 m block). A 40 m strip each side of the route covers about 48,700 m2, of which about 34,700 m2 is outside the block.
+- Summer: plausible if the robot holds about 12% for long stretches and can manage a short steeper spot. Check against the chosen robot's grade limit (not researched here).
+- Winter, 5 cm snow (reasoning, not measured): likely failure on the climb. A 12-18% grade needs friction of at least 0.12-0.18 just to stand, plus more to push through snow and accelerate; unshovelled sidewalk, ploughed berms at curb ramps and unmarked crossings are further stops. The robot goes uphill loaded and comes down braking.
+- Fallback if shop status matters more than grade: Caffe Ladro (409 m) but with 100 m over 15%.
