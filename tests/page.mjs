@@ -16,13 +16,15 @@ const check = (ok, name, more = '') => { if (!ok) failed++; console.log(`${ok ? 
 // Ten pairs, measured in Python on the grid the export was made from.
 const truth = JSON.parse(execFileSync(join(root, '.venv/bin/python'), ['-c', `
 import json, numpy as np
-f = np.load("build/ground.npz"); H, M, x, z = f["H"], f["M"], f["x"], f["z"]
+f = np.load("build/ground.npz"); H, Q, x, z = f["H"], f["Q"], f["x"], f["z"]
 r = np.random.default_rng(5); out = []
 at = lambda p: (abs(z - p[1]).argmin(), abs(x - p[0]).argmin())
 for _ in range(10):
     a, b = ([float(r.uniform(x[0], x[-1])), float(r.uniform(z[0], z[-1]))] for _ in range(2))
-    out.append(dict(a=a, b=b, distance=float(np.hypot(b[0] - a[0], b[1] - a[1])), rise=float(H[at(b)]) - float(H[at(a)]), both=bool(M[at(a)] and M[at(b)])))
-print(json.dumps(out))`], { cwd: root }));
+    out.append(dict(a=a, b=b, distance=float(np.hypot(b[0] - a[0], b[1] - a[1])), rise=float(H[at(b)]) - float(H[at(a)]), source=["measured", "modelled", "estimated"][max([2, 0, 1][Q[at(p)]] for p in (a, b))]))
+i, j = (v[len(v) // 2] for v in np.nonzero(Q == 2)); p = [float(x[j]), float(z[i])]  # beside a curb, and a measured place
+i, j = (v[len(v) // 2] for v in np.nonzero(Q == 1)); out.append(dict(a=p, b=[float(x[j]), float(z[i])]))
+print(json.dumps(out))`], { cwd: root })), beside = truth.pop();
 
 const types = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.json': 'application/json', '.jpg': 'image/jpeg', '.gz': 'application/octet-stream' };
 const asked = [];
@@ -62,17 +64,17 @@ try {
   const got = await run(`${JSON.stringify(truth)}.map(p => lab.measure(p.a, p.b))`);
   const off = Math.max(...got.map((m, k) => Math.max(Math.abs(m.distance - truth[k].distance), Math.abs(m.rise - truth[k].rise), Math.abs(m.slope - truth[k].rise / truth[k].distance))));
   check(off < .02, 'measure agrees with Python on 10 pairs', `worst ${off.toFixed(4)} m`);
-  check(got.every((m, k) => truth[k].both || m.source === 'estimated'), 'an estimated end makes the result estimated');
+  check(got.every((m, k) => truth[k].source === m.source) && new Set(truth.map(t => t.source)).size > 1, 'a result is as good as its worse end');
   check(got.every(m => /agrees with city/.test(m.error.text)), 'the error of a distance is given');
   check(await run('lab.measure([0, 0], [150, 80])') === null && /no data/.test(await text()), 'a pair outside the block is null and says "no data"');
   const same = await run('lab.measure([150, 118], [150, 118])'); check(same.distance === 0 && same.slope === 0, 'the same point twice has no slope');
-  const curb = await run('lab.measure([150, 113.6], [150, 116])'); check(['measured', 'estimated'].includes(curb.source), 'source is measured or estimated', curb.source);
+  const curb = await run('lab.measure(' + JSON.stringify(beside.a) + ', ' + JSON.stringify(beside.b) + ')'); check(curb.source === 'modelled', 'beside a curb it says modelled', curb.source);
 
   // Clicking two points
   await run('lab.set("view", "orbit"); lab.look([150, 60, 170], [150, 0, 118])'); await wait(300);
   const ends = [[140, 118], [158, 119.5]]; for (const p of ends) await click(...await run(`lab.pixel(${JSON.stringify(p)})`));
   const read = await text(), long = Math.hypot(ends[1][0] - ends[0][0], ends[1][1] - ends[0][1]);
-  check(/slope/.test(read) && /measured|estimated/i.test(read) && Math.abs(parseFloat(read) - long) < .1, 'two clicks on the road measure', read.slice(0, 60));
+  check(/slope/.test(read) && /measured|modelled|estimated/i.test(read) && Math.abs(parseFloat(read) - long) < .1, 'two clicks on the road measure', read.slice(0, 60));
   await run('lab.set("overlay", "curbs")'); for (const p of await run('lab.curbs().map(lab.pixel)')) if (p[0] > 400 && p[0] < 1400 && p[1] > 60 && p[1] < 800) { await click(...p); if (/Curb/.test(await text())) break; } check(/Curb \d+ cm/.test(await text()) && /12 runs/.test(await text()), 'a click on a curb tells its height and stability', (await text()).slice(0, 80)); await run('lab.set("overlay", "none")');
 
   // The page never hides what is not real
@@ -82,10 +84,12 @@ try {
   for (const name of ['City of Seattle', 'USGS 3DEP', 'Elm Street Lab', '2021-04-14']) check(body.includes(name), 'credits name ' + name);
 
   // Settings
-  check(await run('Object.keys(lab.state).sort().join()') === 'cars,cleared,climb,overlay,people,season,view', 'one state object holds every setting');
+  check(await run('Object.keys(lab.state).sort().join()') === 'cars,cleared,climb,corners,overlay,people,season,view', 'one state object holds every setting');
   check(await run('[...document.querySelectorAll(".coming")].length === 4 && [...document.querySelectorAll(".coming :is(button, input)")].every(e => e.disabled)'), 'what is not built is disabled');
-  const area = {}; for (const climb of [.08, .1]) { await run(`lab.set("overlay", "network"); lab.set("climb", ${climb})`); area[climb] = await run('document.querySelector(".legend").textContent'); }
-  check(/1722 of/.test(area[.08]) && area[.08] !== area[.1], 'the network follows the climb height', area[.1].slice(0, 80));
+  await run('lab.set("overlay", "network")'); const rows = JSON.parse(readFileSync(join(web, "data/meta.json"), "utf8")).network, told = [];
+  for (const row of rows) { await run(`lab.set("climb", ${row.climb_m}); lab.set("corners", "${row.corners}")`); told.push(await run('document.querySelector(".legend").textContent')); }
+  check(rows.length === 4 && rows.every((row, i) => told[i].includes(`${row.parts[0].area_m2.toFixed(0)} of`) && Object.values(row.cases_m2).slice(1).every(v => told[i].includes(`${v.toFixed(0)} m2`))), 'the network follows the climb height and the crossing rule', rows.map(r => r.parts[0].area_m2.toFixed(0)).join(' '));
+  await run('lab.set("climb", .08); lab.set("corners", "mapped")');
   const pictures = { source: 'page-source.png', network: 'page-network.png', curbs: 'page-curbs.png' };
   await run('lab.home()'); for (const [overlay, file] of Object.entries(pictures)) { await run(`lab.set("overlay", "${overlay}")`); await shot(file); }
   await run('lab.set("overlay", "none")'); await shot('page.png');

@@ -5,7 +5,9 @@ All that is drawn must say where it comes from, so limits.json is made here, fro
 """
 import datetime
 import gzip
+import itertools
 import json
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import numpy as np
@@ -17,7 +19,6 @@ from seattle import curbs, fetch, frame, ground, things
 
 OUT = Path(__file__).resolve().parent.parent / "web" / "data"
 STEP = 0.002  # metres, of the heights in the file
-ESTIMATED, MEASURED, MODELLED = range(3)  # MODELLED: within curbs.MIXED of a curb
 ROOF, ROOF_FILLED, WALL = range(3)
 CLIMBS = 0.08, 0.10  # metres, the robot's choices on the page
 ANY_RAMP = 0.30  # steeper than every ramp here
@@ -250,13 +251,6 @@ def _delta(a):
     return (d >> 8).astype(np.uint8), (d & 255).astype(np.uint8)
 
 
-def quality(g):
-    q = np.where(g.M, MEASURED, ESTIMATED).astype(np.uint8)
-    beside = distance_transform_edt(g.S != ground.CURB) * ground.CELL <= curbs.MIXED
-    q[g.M & beside] = MODELLED
-    return q
-
-
 def read_grid(folder):
     """(H, S, quality) as the page reads them."""
     meta = json.loads((Path(folder) / "meta.json").read_text())["grid"]
@@ -322,6 +316,15 @@ def limits(g, houses, plants, stable):
     crowns = [t for t in plants if t.crown_from != "LiDAR"]
     doubtful = [t for t in plants if t.doubtful]
     roofs = m["buildings"]["roof_cells"] if "buildings" in m else things.summary(houses, plants)["buildings"]["roof_cells"]
+    rows = {(r["max_ramp_slope"], r["max_curb_m"], r["corners"]): {k: v["largest_m2"] for k, v in r["cases"].items()} for r in net["usable_at"]}
+    legal, wide = rows[ANY_RAMP, 0.08, "with a mapped ramp"], rows[ANY_RAMP, 0.08, "any corner"]
+    told = lambda c: ", ".join(f"{v:.0f} m2 with {k if 'curbs' in k else 'every curb ' + k if k[0].isdigit() else 'curbs ' + k}" for k, v in c.items())
+    climbing = (f"A robot that climbs 8 cm curbs, but crosses only where the city has a ramp, gets {told(legal)}. "
+                f"If it could cross at any corner, which our rules do not allow: {told(wide)}.")
+    if len(set(legal.values())) == 1:
+        climbing = (f"Climbing 8 cm curbs does not help a robot that crosses only at corners where the city has a ramp: still "
+                    f"{legal['as recorded']:.0f} m2, whatever we assume about curb heights. If it could cross at any corner, which our "
+                    f"rules do not allow: {told(wide)}.")
     item = lambda id, title, text, **more: dict(id=id, title=title, text=text, **more)
     return [
         item("facades", "No windows, doors or real colours",
@@ -332,22 +335,26 @@ def limits(g, houses, plants, stable):
         item("curb_repeat", "Measured curbs do not always repeat",
              f"Only {len(again)} of {height['measured']} measured curbs come out within {curbs.MAX_ERROR:.2f} m when each half of the "
              f"street is measured alone; our goal was 80%. With a tenth of the points left out, {unsteady} of them "
-             f"sometimes fail the test. No curb was checked with a ruler."),
+             f"sometimes fail the test. On made-up streets blurred like this LiDAR, a 15.2 cm curb reads about 1.7 cm low and a "
+             "20 cm curb about 2.2 cm low; we did not correct that. No curb was checked with a ruler."),
         item("road_edges", "Some road edges may be in the wrong place",
              f"{len(guessed)} of {sides} curb lines were not found in LiDAR and are drawn at half the city's street width, or at "
              "a usual width where the city gives none. Corners are drawn with one assumed radius of "
              f"{ground.CORNER_RADIUS:.0f} m.", count=len(guessed)),
         item("unreachable", "Part of the sidewalk cannot be reached",
              f"With ramps only, a robot {ground.ROBOT} m wide can reach {net['largest_m2']:.0f} of {net['all_m2']:.0f} m2 of sidewalk "
-             f"and ramp in one piece; the rest is {net['parts'] - 1} separate pieces. Planned pavement that was too steep or off the "
+             f"and ramp in one piece; the rest is {net['parts'] - 1} separate pieces. {climbing} Planned pavement that was too steep or off the "
              f"laser points is drawn as yard: {refused['sidewalk']:.0f} m2 of sidewalk and {refused['road']:.0f} m2 of road."),
         item("ramps", "Ramps are drawn, not measured",
              f"{len(ramps['placed'])} ramps stand at the city's points, fitted to the ground, with short landings we drew. "
              f"{len(ramps['not_placed'])} could not be placed. Steeper than the city's 8.3%: "
-             + (", ".join(f"{r['id']} ({abs(r['slope']):.0%})" for r in steep) or "none") + ". Those slopes are doubtful."),
+             + (", ".join(f"{r['id']} ({abs(r['slope']):.0%})" for r in steep) or "none") + ". Those are probably wrong: a plane through the laser points there rises "
+             + " and ".join(f"{r['lidar_slope']:.0%} (give or take {r['lidar_slope_error']:.0%})" for r in ramps["placed"] if r["id"] in
+                            {s["id"] for s in steep} and r["lidar_slope"] is not None)
+             + ". The city says they face the corner at an angle; ours face straight across the street."),
         item("ground", "Not all ground was measured",
-             f"{cells['measured'] / (cells['measured'] + cells['estimated']):.0%} of the ground cells have laser points near them. "
-             f"Within {curbs.MIXED} m of a curb the surface is modelled. Ground under buildings is filled in and not shown."),
+             f"{cells['measured'] / g.Q.size:.0%} of the ground cells are measured: laser points are near them. Another "
+             f"{cells['modelled'] / g.Q.size:.0%}, within {curbs.MIXED} m of a curb, are modelled from the curb height. Ground under buildings is filled in and not shown."),
         item("roofs", "Roofs are 1 m squares",
              f"Roof heights come from LiDAR in 1 m squares; {roofs['filled_from_neighbours']} of "
              f"{roofs['measured'] + roofs['filled_from_neighbours']} had no points and copy a neighbour. In the drawing, "
@@ -378,8 +385,8 @@ def write(g, buildings, trees, out=OUT):
     n = len(g.x)
     lowest = float(np.floor(g.H.min()))
     steps = ((g.H.astype(float) - lowest) / STEP).round().astype(np.uint16)
-    q = quality(g)
-    _pack(out / "grid.bin.gz", *_delta(steps), g.S.astype(np.uint8), q)
+    pool = ThreadPoolExecutor()  # compressing is the slow part
+    jobs = [pool.submit(_pack, out / "grid.bin.gz", *_delta(steps), g.S.astype(np.uint8), g.Q)]
 
     # Ground that is drawn: not the filled-in cells under buildings.
     z = np.pad(lowest + steps * STEP, ((0, 1), (0, 1)), mode="edge")
@@ -389,26 +396,29 @@ def write(g, buildings, trees, out=OUT):
     p = verts[tris]
     spots = np.concatenate([p, (p + p[:, [1, 2, 0]]) // 2, p.mean(1, keepdims=True).astype(int)], 1)
     tris = tris[~under[spots[..., 0], spots[..., 1]].all(1)]
-    vertices, triangles = _pack_mesh(out / "ground.bin.gz", verts, tris)
+    drawn = pool.submit(_pack_mesh, out / "ground.bin.gz", verts, tris)
 
     made = [building_mesh(b, g) for b in buildings]
     corner = np.array([frame.BLOCK[0], lowest, frame.BLOCK[1]])
     solid = np.concatenate([t for t, _ in made])
     low = corner - [1, 10, 1]
     size = 0.003  # metres, step of the coordinates in the file
-    _pack(out / "buildings.bin.gz", ((solid - low) / size).round().clip(0, 65535).astype(np.uint16).reshape(-1, 3),
-          np.concatenate([k for _, k in made]).astype(np.uint8))
+    jobs.append(pool.submit(_pack, out / "buildings.bin.gz", ((solid - low) / size).round().clip(0, 65535).astype(np.uint16).reshape(-1, 3),
+                            np.concatenate([k for _, k in made]).astype(np.uint8)))
 
     networks, labels = [], []
-    for climb in CLIMBS:
-        u = ground.usable_at(g, ANY_RAMP, climb)
+    pavement = ground._pavement(g, None, ANY_RAMP)
+    for climb, any_corner in itertools.product(CLIMBS, (False, True)):
+        cases = ground.usable_cases(g, ANY_RAMP, climb, any_corner=any_corner, pavement=pavement)
+        u = cases["as recorded"]
         label = np.zeros((n, n), np.uint8)
         for k, part in enumerate(u.parts):
             label[part.cells[:, 0], part.cells[:, 1]] = min(k + 1, 255)
         labels.append(label)
-        networks.append(dict(climb_m=climb, parts=[dict(area_m2=round(p.area, 1), why=p.why) for p in u.parts],
-                             crossings=[[_end(g, a), _end(g, b)] for a, b in u.crossings]))
-    _pack(out / "network.bin.gz", *labels)
+        networks.append(dict(climb_m=climb, corners="any" if any_corner else "mapped", parts=[dict(area_m2=round(p.area, 1), why=p.why) for p in u.parts],
+                             crossings=[[_end(g, a), _end(g, b)] for a, b in u.crossings],
+                             cases_m2={name: round(n.parts[0].area, 1) for name, n in cases.items()}))
+    jobs.append(pool.submit(_pack, out / "network.bin.gz", *labels))
 
     streets = fetch.layer("streets")
     names = {f["attributes"]["COMPKEY"]: " ".join(w.capitalize() for w in f["attributes"]["UNITDESC"].split()) for f in streets}
@@ -423,8 +433,9 @@ def write(g, buildings, trees, out=OUT):
                                   highest_m=most, line=np.round(shapely.get_coordinates(part), 2).tolist()))
     errors, sources = g.manifest["elevation"]["error"], fetch._sources(fetch.RAW)
     shift = sources["lidar_alignment"]
-    day = lambda name: sources[name]["time"][:10]
+    day = lambda name: fetch.source(name)["time"][:10]
     up, east, south = sun(SUMMER)
+    vertices, triangles = drawn.result()
     meta = dict(
         block=frame.BLOCK, cell=ground.CELL,
         grid=dict(n=n, x0=float(g.x[0]), z0=float(g.z[0]), lowest=lowest, step=STEP),
@@ -451,6 +462,8 @@ def write(g, buildings, trees, out=OUT):
         ])
     (out / "meta.json").write_text(json.dumps(meta, separators=(",", ":")))
     (out / "limits.json").write_text(json.dumps(limits(g, buildings, trees, stable), indent=1))
+    for job in jobs:
+        job.result()
 
 
 if __name__ == "__main__":

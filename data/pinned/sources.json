@@ -1,0 +1,7 @@
+{
+ "trees": {
+  "count": 122,
+  "time": "2026-12-31T18:02:01+00:00",
+  "url": "https://services.arcgis.com/ZOyb2t4B0UYuYNYH/arcgis/rest/services/SDOT_Trees_CDL/FeatureServer/0/query?where=1%3D1&geometry=-122.355830489%2C47.626600552%2C-122.353169465%2C47.628399433&geometryType=esriGeometryEnvelope&inSR=4326&outSR=2926&spatialRel=esriSpatialRelIntersects&outFields=%2A&orderByFields=OBJECTID&resultRecordCount=2000&f=json&resultOffset=0"
+ }
+}

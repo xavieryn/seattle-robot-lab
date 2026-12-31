@@ -13,7 +13,7 @@
  {
   "id": "curb_repeat",
   "title": "Measured curbs do not always repeat",
-  "text": "Only 7 of 13 measured curbs come out within 0.05 m when each half of the street is measured alone; our goal was 80%. With a tenth of the points left out, 2 of them sometimes fail the test. No curb was checked with a ruler."
+  "text": "Only 7 of 13 measured curbs come out within 0.05 m when each half of the street is measured alone; our goal was 80%. With a tenth of the points left out, 2 of them sometimes fail the test. On made-up streets blurred like this LiDAR, a 15.2 cm curb reads about 1.7 cm low and a 20 cm curb about 2.2 cm low; we did not correct that. No curb was checked with a ruler."
  },
  {
   "id": "road_edges",
@@ -24,17 +24,17 @@
  {
   "id": "unreachable",
   "title": "Part of the sidewalk cannot be reached",
-  "text": "With ramps only, a robot 0.67 m wide can reach 1330 of 1870 m2 of sidewalk and ramp in one piece; the rest is 15 separate pieces. Planned pavement that was too steep or off the laser points is drawn as yard: 77 m2 of sidewalk and 44 m2 of road."
+  "text": "With ramps only, a robot 0.67 m wide can reach 1330 of 1870 m2 of sidewalk and ramp in one piece; the rest is 15 separate pieces. Climbing 8 cm curbs does not help a robot that crosses only at corners where the city has a ramp: still 1330 m2, whatever we assume about curb heights. If it could cross at any corner, which our rules do not allow: 1722 m2 with curbs as recorded, 1330 m2 with measured curbs only, 1654 m2 with every curb 2 cm higher, 1330 m2 with every curb 5 cm higher, 1722 m2 with every curb 5 cm lower. Planned pavement that was too steep or off the laser points is drawn as yard: 77 m2 of sidewalk and 44 m2 of road."
  },
  {
   "id": "ramps",
   "title": "Ramps are drawn, not measured",
-  "text": "13 ramps stand at the city's points, fitted to the ground, with short landings we drew. 4 could not be placed. Steeper than the city's 8.3%: CBR-30664 (24%), CBR-39234 (25%). Those slopes are doubtful."
+  "text": "13 ramps stand at the city's points, fitted to the ground, with short landings we drew. 4 could not be placed. Steeper than the city's 8.3%: CBR-30664 (24%), CBR-39234 (25%). Those are probably wrong: a plane through the laser points there rises 9% (give or take 4%) and 3% (give or take 2%). The city says they face the corner at an angle; ours face straight across the street."
  },
  {
   "id": "ground",
   "title": "Not all ground was measured",
-  "text": "58% of the ground cells have laser points near them. Within 0.5 m of a curb the surface is modelled. Ground under buildings is filled in and not shown."
+  "text": "54% of the ground cells are measured: laser points are near them. Another 4%, within 0.5 m of a curb, are modelled from the curb height. Ground under buildings is filled in and not shown."
  },
  {
   "id": "roofs",

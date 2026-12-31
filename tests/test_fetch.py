@@ -67,19 +67,19 @@ def test_every_page_is_read_then_cached(tmp_path, monkeypatch):
     urls = []
     pages = [reply([tree(1), tree(2)], more=True), reply([tree(3)])]
     monkeypatch.setattr(fetch, "_open", lambda url: (urls.append(url), pages.pop(0))[1])
-    assert len(fetch.layer("trees", cache=tmp_path)) == 3
+    assert len(fetch.layer("ramps", cache=tmp_path)) == 3
     assert "resultOffset=2" in urls[1] and "outSR=2926" in urls[0]
-    assert len(fetch.layer("trees", cache=tmp_path)) == 3  # no third request
+    assert len(fetch.layer("ramps", cache=tmp_path)) == 3  # no third request
     assert not list(tmp_path.glob("*.part"))
-    source = json.loads((tmp_path / "sources.json").read_text())["trees"]
+    source = json.loads((tmp_path / "sources.json").read_text())["ramps"]
     assert source["count"] == 3 and source["url"] == urls[0] and source["time"]
 
 
 def test_cache_of_another_box_is_not_reused(tmp_path, monkeypatch):
     pages = [reply([tree(1)]), reply([tree(1), tree(2)])]
     monkeypatch.setattr(fetch, "_open", lambda url: pages.pop(0))
-    assert len(fetch.layer("trees", cache=tmp_path)) == 1
-    assert len(fetch.layer("trees", cache=tmp_path, box=FOURTEEN)) == 2
+    assert len(fetch.layer("ramps", cache=tmp_path)) == 1
+    assert len(fetch.layer("ramps", cache=tmp_path, box=FOURTEEN)) == 2
 
 
 def test_failed_download_leaves_no_cache(tmp_path, monkeypatch):
@@ -142,7 +142,7 @@ TEMPORARY = {
 @pytest.mark.parametrize("failure", TEMPORARY.values(), ids=TEMPORARY)
 def test_temporary_failure_is_retried_with_a_limit(tmp_path, server, failure):
     calls = server(failure, failure, reply([tree(1)]))
-    assert len(fetch.layer("trees", cache=tmp_path)) == 1 and len(calls) == 3
+    assert len(fetch.layer("ramps", cache=tmp_path)) == 1 and len(calls) == 3
     calls.clear()
     server(failure)
     with pytest.raises(Exception):
@@ -155,24 +155,24 @@ def test_temporary_failure_is_retried_with_a_limit(tmp_path, server, failure):
 def test_permanent_failure_is_not_retried(tmp_path, server, failure):
     calls = server(failure)
     with pytest.raises(Exception):
-        fetch.layer("trees", cache=tmp_path)
+        fetch.layer("ramps", cache=tmp_path)
     assert len(calls) == 1
 
 
 @pytest.mark.parametrize("damage", ["", '{"feat', "[]", "{}", '{"features": 3}'])
 def test_damaged_layer_is_downloaded_again(tmp_path, server, damage):
     calls = server(reply([tree(1)]))
-    fetch.layer("trees", cache=tmp_path)
-    (tmp_path / "trees.json").write_text(damage)
-    assert len(fetch.layer("trees", cache=tmp_path)) == 1 and len(calls) == 2
+    fetch.layer("ramps", cache=tmp_path)
+    (tmp_path / "ramps.json").write_text(damage)
+    assert len(fetch.layer("ramps", cache=tmp_path)) == 1 and len(calls) == 2
 
 
 def test_damaged_sources_file_is_rebuilt(tmp_path, server):
     server(reply([tree(1)]))
-    fetch.layer("trees", cache=tmp_path)
+    fetch.layer("ramps", cache=tmp_path)
     (tmp_path / "sources.json").write_text('{"tre')
-    fetch.layer("trees", cache=tmp_path)
-    assert json.loads((tmp_path / "sources.json").read_text())["trees"]["count"] == 1
+    fetch.layer("ramps", cache=tmp_path)
+    assert json.loads((tmp_path / "sources.json").read_text())["ramps"]["count"] == 1
 
 
 def test_changed_layer_code_refreshes_the_cache(tmp_path, server, monkeypatch):
@@ -194,6 +194,54 @@ def test_trees_stay_pinned_until_asked(tmp_path, server, monkeypatch):
     assert len(fetch.layer("trees", cache=tmp_path)) == 1 and len(calls) == 1
     assert len(fetch.layer("trees", cache=tmp_path, refresh=True)) == 2 and len(calls) == 2
     assert len(fetch.layer("trees", cache=tmp_path)) == 2 and len(calls) == 2
+
+
+@pytest.mark.parametrize("record", ['{"tre', "", "[]", None])
+def test_a_damaged_record_never_replaces_pinned_trees(tmp_path, server, record):
+    calls = server(reply([tree(1)]), reply([tree(1), tree(2)]))
+    fetch.layer("trees", cache=tmp_path)
+    for file in tmp_path.rglob("sources.json"):
+        file.unlink() if record is None else file.write_text(record)
+    assert len(fetch.layer("trees", cache=tmp_path)) == 1 and len(calls) == 1
+
+
+def test_damaged_pinned_trees_are_not_replaced_unasked(tmp_path, server):
+    calls = server(reply([tree(1)]), reply([tree(1), tree(2)]))
+    fetch.layer("trees", cache=tmp_path)
+    (tmp_path / "pinned" / "trees.json").write_text('{"feat')
+    with pytest.raises(RuntimeError, match="refresh"):
+        fetch.layer("trees", cache=tmp_path)
+    assert len(calls) == 1 and len(fetch.layer("trees", cache=tmp_path, refresh=True)) == 2
+
+
+def test_a_damaged_record_leaves_the_others(tmp_path, server):
+    calls = server(reply([tree(1)]), reply([tree(1)]), reply([tree(1)]))
+    for name in ("ramps", "sidewalks"):
+        fetch.layer(name, cache=tmp_path)
+    file = tmp_path / "sources.json"
+    whole = file.read_text()
+    before = json.loads(whole)
+    for damaged in (whole.replace('"count": 1', '"count": ', 1), whole[:-20]):  # the first record, then the last
+        file.write_text(damaged)
+        hurt = "ramps" if damaged[-20:] == whole[-20:] else "sidewalks"
+        other = {"ramps": "sidewalks", "sidewalks": "ramps"}[hurt]
+        done = len(calls)
+        fetch.layer(other, cache=tmp_path)
+        assert len(calls) == done  # its record still counts
+        fetch.layer(hurt, cache=tmp_path)
+        after = json.loads(file.read_text())
+        assert after[other] == before[other] and after[hurt]["count"] == 1 and len(calls) == done + 1
+        file.write_text(whole)
+
+
+def test_the_repository_holds_the_trees():
+    """A fresh clone, with nothing downloaded, gets the same trees and knows their date."""
+    features = json.loads((fetch.PINNED_DIR / "trees.json").read_text())["features"]
+    source = json.loads((fetch.PINNED_DIR / "sources.json").read_text())["trees"]
+    assert len(features) == source["count"] == 122 and source["time"].startswith("2026-12-31")
+    assert fetch.source("trees") == source
+    assert len(fetch.layer("trees")) == sum(f["attributes"]["CURRENT_STATUS"] == "INSVC" for f in features)
+
 
 
 @pytest.fixture

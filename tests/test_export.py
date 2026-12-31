@@ -149,9 +149,8 @@ def test_page_heights_match_grid(g, real, written):
 @pytest.mark.network
 def test_quality_says_what_is_modelled(g, written):
     quality = export.read_grid(written)[2]
-    assert not (quality[~g.M] != export.ESTIMATED).any()
-    assert (quality[(g.S == ground.CURB) & g.M] == export.MODELLED).all()
-    assert (quality == export.MEASURED).sum() > 0.4 * g.M.size
+    assert (quality == g.Q).all() and not (quality[g.S == ground.CURB] == ground.MEASURED).any()
+    assert (quality == ground.MEASURED).sum() > 0.4 * g.M.size
 
 
 @pytest.mark.network
@@ -163,12 +162,16 @@ def test_download_size(written):
 @pytest.mark.network
 def test_network_file_is_usable_at(g, written):
     meta = json.loads((written / "meta.json").read_text())
-    labels = np.frombuffer(gzip.decompress((written / "network.bin.gz").read_bytes()), np.uint8).reshape(2, len(g.z), -1)
+    labels = np.frombuffer(gzip.decompress((written / "network.bin.gz").read_bytes()), np.uint8).reshape(4, len(g.z), -1)
+    pavement = ground._pavement(g, None, export.ANY_RAMP)
     for row, label in zip(meta["network"], labels):
-        n = ground.usable_at(g, export.ANY_RAMP, row["climb_m"])
+        cases = ground.usable_cases(g, export.ANY_RAMP, row["climb_m"], any_corner=row["corners"] == "any", pavement=pavement)
+        n = cases["as recorded"]
         assert (label == 1).sum() * ground.CELL**2 == pytest.approx(n.parts[0].area) and len(row["parts"]) == len(n.parts)
         assert len(row["crossings"]) == len(n.crossings)
-    assert [r["climb_m"] for r in meta["network"]] == [0.08, 0.10]
+        for name, case in cases.items():
+            assert row["cases_m2"][name] == pytest.approx(case.parts[0].area, abs=0.1)
+    assert [(r["climb_m"], r["corners"]) for r in meta["network"]] == [(0.08, "mapped"), (0.08, "any"), (0.10, "mapped"), (0.10, "any")]
 
 
 @pytest.mark.network
@@ -180,6 +183,7 @@ def test_limits_are_told(g, real, written):
     assert f"{sum(int(export.tidy(b.levels)[2].sum()) for b in real[0])} cells" in told["roofs"]["text"]
     c = g.manifest["curb_height"]
     assert f"{c['measured']} of {c['measured'] + c['estimated']}" in told["curbs"]["text"]
+    assert "1.7 cm" in told["curb_repeat"]["text"] and "measured curbs only" in told["unreachable"]["text"].lower()
     assert "CBR-39234" in told["ramps"]["text"] and "CBR-30664" in told["ramps"]["text"]
     fitted = sum(t.crown_from != "LiDAR" for t in real[1])
     assert f"{fitted} of {len(real[1])}" in told["crowns"]["text"]

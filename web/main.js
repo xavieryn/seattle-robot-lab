@@ -5,7 +5,7 @@ import { Sky } from './vendor/three/addons/Sky.js';
 import { shell, make, VIRIDIS, blend } from './shell.js';
 
 // Every setting is here. Later parts add keys, and a branch in change().
-const state = { view: 'orbit', overlay: 'none', climb: .08, season: 'summer', cleared: .5, people: 'off', cars: 'off' };
+const state = { view: 'orbit', overlay: 'none', climb: .08, corners: 'mapped', season: 'summer', cleared: .5, people: 'off', cars: 'off' };
 const ROAD = 0, CURB = 1, SIDEWALK = 2, RAMP = 3, BUILDING = 6, MEASURED = 1, MODELLED = 2;
 const SURFACES = ['road', 'curb', 'sidewalk', 'ramp', 'verge', 'yard', 'building'];
 const EYE = 1.6, SPEED = 1.6; // metres, metres per second
@@ -38,11 +38,11 @@ async function start() {
     if (![a, b].every(p => p?.length === 2 && p.every(Number.isFinite) && inside(p))) { ui.say.textContent = 'There is no data outside the block.'; return null; }
     const cells = [at(...a), at(...b)], kinds = cells.map(k => SURFACES[S[k]]), q = cells.map(k => Q[k]);
     const distance = Math.hypot(b[0] - a[0], b[1] - a[1]), rise = (H[cells[1]] - H[cells[0]]) * step, slope = distance ? rise / distance : 0;
-    const source = q.every(v => v === MEASURED) ? 'measured' : 'estimated';
+    const source = q.every(v => v === MEASURED) ? 'measured' : q.every(v => v === MEASURED || v === MODELLED) ? 'modelled' : 'estimated';
     const why = kinds.includes('building') ? 'one end is under a building, where the ground is filled in' : q.includes(0) ? 'one end has too few laser points near it' : `one end is within 0.5 m of a curb, where the surface is modelled`;
     const known = kinds.map(k => meta.errors.rise_m[k]), rise_m = source === 'measured' && known.every(v => v !== undefined) ? Math.hypot(...known) : null;
     const error = { distance_m: meta.errors.distance_m, rise_m, text: `Distance agrees with city data within ${metres(meta.errors.distance_m)}, the average shift between laser roofs and city outlines. ` + (rise_m === null ? 'The error of the height difference is unknown.' : `The height difference is good to about ${metres(rise_m)} against the laser points it was made from.`) };
-    ui.say.replaceChildren(make('b', { textContent: `${metres(distance)}, ${rise < 0 ? 'down' : 'up'} ${metres(Math.abs(rise))}` }), `slope ${(Math.abs(slope) * 100).toFixed(1)}%. ${source === 'measured' ? 'Measured.' : `Estimated: ${why}.`} `, make('small', { textContent: error.text }));
+    ui.say.replaceChildren(make('b', { textContent: `${metres(distance)}, ${rise < 0 ? 'down' : 'up'} ${metres(Math.abs(rise))}` }), `slope ${(Math.abs(slope) * 100).toFixed(1)}%. ${source === 'measured' ? 'Measured.' : `${source === 'modelled' ? 'Modelled' : 'Estimated'}: ${why}.`} `, make('small', { textContent: error.text }));
     return { distance, rise, slope, source, error };
   }
 
@@ -182,6 +182,7 @@ async function start() {
     paintMap.needsUpdate = true; uniforms.painted.value = .72;
   }
   const count = (list, f) => list.filter(f).length;
+  const network = () => meta.network.findIndex(q => q.climb_m === state.climb && q.corners === state.corners);
   const overlays = {
     none() { ui.dots([]); },
     source() {
@@ -192,10 +193,10 @@ async function start() {
       ui.dots([[COLOURS.measured, 'measured'], [COLOURS.modelled, 'modelled beside a curb'], [COLOURS.estimated, 'estimated']], `Trees are blue only if height and crown are both measured: ${count(meta.trees, seen)} of ${meta.trees.length}. A dashed curb line was not found by laser. Walls have no colour: their place is the city's, their look is ours.`);
     },
     network() {
-      const k = meta.network.findIndex(q => q.climb_m === state.climb), label = networkFile.subarray(k * n * n, (k + 1) * n * n), { parts, crossings } = meta.network[k], all = parts.reduce((s, p) => s + p.area_m2, 0);
+      const k = network(), label = networkFile.subarray(k * n * n, (k + 1) * n * n), { parts, crossings, cases_m2 } = meta.network[k], all = parts.reduce((s, p) => s + p.area_m2, 0);
       cover(c => label[c] === 1 ? COLOURS.reach : label[c] ? COLOURS.cut : null);
       for (const line of crossings) extra.add(band([line[0], line[1]], .67, COLOURS.reach, { lift: .06, dashed: true }));
-      ui.dots([[COLOURS.reach, 'largest connected part'], [COLOURS.cut, 'cut off from it']], `${parts[0].area_m2.toFixed(0)} of ${all.toFixed(0)} m2 connected for a 0.67 m wide robot that climbs ${state.climb * 100} cm: ${parts.length} parts, ${crossings.length} crossings (dashed). Every ramp counts, steep ones too. Click a red part to see why it is cut off.`);
+      ui.dots([[COLOURS.reach, 'largest connected part'], [COLOURS.cut, 'cut off from it']], `${parts[0].area_m2.toFixed(0)} of ${all.toFixed(0)} m2 connected for a 0.67 m wide robot that climbs ${state.climb * 100} cm: ${parts.length} parts, ${crossings.length} crossings (dashed). ${state.corners === 'any' ? 'Crossing where the city has no ramp is not allowed by our rules. ' : 'It crosses only at corners where the city has a ramp. '}If the curbs are not as recorded: ${Object.entries(cases_m2).slice(1).map(([k, v]) => `${k}, ${v.toFixed(0)} m2`).join('; ')}. Every ramp counts, steep ones too. Click a red part to see why it is cut off.`);
     },
     curbs() {
       for (const c of meta.curbs) extra.add(band(c.line, .8, new THREE.Color().setRGB(...blend(VIRIDIS, c.height_m / .2), THREE.SRGBColorSpace), { lift: .08, dashed: c.source !== 'measured' }));
@@ -221,7 +222,7 @@ async function start() {
       ui.say.replaceChildren(make('b', { textContent: `Curb ${(c.height_m * 100).toFixed(0)} cm, ${c.source}` }), `${c.street}. ${c.why ? `Why estimated: ${c.why}. ` : ''}${c.placed === 'LiDAR' ? '' : 'Its line is drawn from a street width, not found by laser. '}With a tenth of the points left out it passed as measured in ${Math.round(c.runs_measured * 12)} of 12 runs${c.lowest_m === null ? '' : `, with heights from ${(c.lowest_m * 100).toFixed(0)} to ${(c.highest_m * 100).toFixed(0)} cm`}.`); return true;
     }
     if (state.overlay === 'network') {
-      const k = meta.network.findIndex(q => q.climb_m === state.climb), label = networkFile[k * n * n + at(...p)]; if (label < 2) return false;
+      const k = network(), label = networkFile[k * n * n + at(...p)]; if (label < 2) return false;
       const part = meta.network[k].parts[label - 1]; ui.say.replaceChildren(make('b', { textContent: `Cut off: ${part.area_m2} m2` }), part.why + '.'); return true;
     }
     return false;
@@ -255,7 +256,7 @@ async function start() {
   const pad = make('div', { id: 'pad' }); for (const [text, name, code] of [['\u2191', 'Walk ahead', 'KeyW'], ['\u2193', 'Walk back', 'KeyS']]) { const b = make('button', { textContent: text }); b.setAttribute('aria-label', name); b.onpointerdown = () => held.add(code); b.onpointerup = b.onpointerleave = b.onpointercancel = () => held.delete(code); pad.append(b); }
   ui.main.append(pad);
 
-  const hints = { none: 'Click two points on the ground to measure between them.', source: 'Blue was measured, orange was not. Click two points to measure.', network: 'Click a red part to see why a robot cannot get there.', curbs: 'Click a curb line for its height.' };
+  const hints = { none: 'Click two points on the ground to measure between them.', source: 'Blue was measured, purple is modelled from a curb height, orange was estimated. Click two points to measure.', network: 'Click a red part to see why a robot cannot get there.', curbs: 'Click a curb line for its height.' };
   let fromOrbit = null;
   change = key => {
     if (key === 'view') {
@@ -264,7 +265,7 @@ async function start() {
       camera.updateProjectionMatrix();
     }
     if (key === 'overlay') { first = null; clear(pins); ui.say.textContent = hints[state.overlay]; }
-    if (key === 'overlay' || (key === 'climb' && state.overlay === 'network')) show();
+    if (key === 'overlay' || (['climb', 'corners'].includes(key) && state.overlay === 'network')) show();
     redraw();
   };
   { // stand on the sidewalk of the largest part, near the corner of Warren and Ward, looking up the hill
@@ -276,6 +277,7 @@ async function start() {
   ui.choose('view', 'View', [['orbit', 'From above'], ['walk', 'Walk, 1.6 m']]);
   ui.choose('overlay', 'Show', [['none', 'Plain'], ['source', 'Measured?'], ['network', 'Robot network'], ['curbs', 'Curbs']]);
   ui.choose('climb', 'Curb the robot climbs', [[.08, '8 cm'], [.1, '10 cm']]);
+  ui.choose('corners', 'Where it crosses streets', [['mapped', 'Corners with a ramp'], ['any', 'Any corner']]);
   ui.choose('season', 'Season', [['summer', 'Summer'], ['winter', 'Winter']], { coming: true });
   ui.slide('cleared', 'Sidewalks cleared of snow', { show: percent }, { coming: true });
   ui.choose('people', 'People', [['off', 'Off'], ['low', 'Low'], ['normal', 'Normal'], ['busy', 'Busy']], { coming: true });

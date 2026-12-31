@@ -184,6 +184,14 @@ def test_leaf_habit():
     assert not tree(genus="Prunus", species="serrulata").evergreen
 
 
+@pytest.mark.parametrize("genus, evergreen", [
+    ("Thuja", True), ("Pinus", True), ("Pseudotsuga", True), ("Tsuga", True), ("Cedrus", True), ("Picea", True), ("Abies", True),
+    ("Sequoia", True), ("Sequoiadendron", True), ("Chamaecyparis", True), ("Ilex", True), ("Arbutus", True),
+    ("Larix", False), ("Metasequoia", False), ("Taxodium", False), ("Ginkgo", False), ("Acer", False), ("Quercus", False)])
+def test_evergreen_genera(genus, evergreen):
+    assert things.is_evergreen(genus, genus + " sp.") == evergreen
+
+
 def test_evergreen_cherry():
     assert tree(genus="Prunus", species="laurocerasus").evergreen
     assert tree(genus="Magnolia", species="grandiflora").evergreen

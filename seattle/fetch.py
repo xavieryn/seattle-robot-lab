@@ -13,6 +13,7 @@ import json
 import math
 import os
 import pickle
+import re
 import ssl
 import threading
 import time
@@ -47,7 +48,8 @@ LAYERS = {
     "buildings": "Building_Outlines_2023",
 }
 LEAP_SECONDS = 18  # GPS ahead of UTC since 2017
-PINNED = ("trees",)  # layers the city changes daily: the first copy stays until a refresh is asked for
+PINNED = ("trees",)  # layers the city changes daily: the copy in the repository stays until a refresh is asked for
+PINNED_DIR = RAW.parent / "pinned"
 PAGE = 2000
 MARGIN = 20  # metres kept around the block
 LIDAR_MARGIN = 100  # wider, so that every street touching the block is seen from end to end
@@ -116,11 +118,33 @@ def _replace(path, data):
 
 
 def _sources(cache):
+    """The record of each download. In a damaged file every record that is still whole counts."""
     try:
-        sources = json.loads((cache / "sources.json").read_text())
-        return sources if isinstance(sources, dict) else {}
-    except (FileNotFoundError, ValueError):
+        text = (cache / "sources.json").read_text()
+    except FileNotFoundError:
         return {}
+    try:
+        sources = json.loads(text)
+    except ValueError:
+        sources = {}
+        for found in re.finditer(r'^ "(\w+)": ', text, re.M):  # as _record writes them
+            try:
+                sources[found[1]] = json.JSONDecoder().raw_decode(text, found.end())[0]
+            except ValueError:
+                pass
+    return {k: v for k, v in sources.items() if isinstance(v, dict)} if isinstance(sources, dict) else {}
+
+
+def _home(name, cache, box=BOX):
+    """Where a layer and its record are kept."""
+    if name not in PINNED or list(box) != list(BOX):
+        return cache
+    return PINNED_DIR if cache == RAW else cache / "pinned"
+
+
+def source(name, cache=RAW):
+    """The record of a download: url, count, time. Empty if it was lost."""
+    return _sources(_home(name, Path(cache))).get(name, {})
 
 
 def _record(cache, name, **entry):
@@ -200,14 +224,20 @@ def layer(name, cache=RAW, box=BOX, refresh=False):
     """Features that touch the box, whole (not cut at its edge). `refresh` downloads even if cached."""
     cache, box = Path(cache), [float(v) for v in box]
     key = _fingerprint(box, CITY, LAYERS[name], PAGE, _download_layer, _check_count)
-    if name in PINNED:
-        key = _fingerprint(box, "pinned")
+    pinned, cache = _home(name, cache, box) != cache, _home(name, cache, box)
+    file = cache / f"{name}.json"
 
     def read():
-        saved = json.loads((cache / f"{name}.json").read_text())
+        saved = json.loads(file.read_text())
         return saved["key"], [dict(f) for f in saved["features"]]
 
-    features = _cached(cache, name, key, read, lambda: _download_layer(name, cache, box, key), refresh)
+    if pinned and file.exists() and not refresh:
+        try:
+            features = read()[1]
+        except (ValueError, TypeError, KeyError) as error:
+            raise RuntimeError(f"{file} is damaged. Restore it with git, or ask for a new list with refresh=True") from error
+    else:
+        features = _cached(cache, name, key, read, lambda: _download_layer(name, cache, box, key), refresh)
     if name == "trees":
         features = [f for f in features if f["attributes"]["CURRENT_STATUS"] == "INSVC"]
     return [{"attributes": f["attributes"], "geometry": _shape(f.get("geometry"))} for f in features]

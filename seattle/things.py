@@ -388,7 +388,7 @@ def _picture(g, houses, plants, path):
 
 
 def summary(houses, plants):
-    miss, tree_file = check_fit(plants), fetch._sources(fetch.RAW).get("trees", {})
+    miss, tree_file = check_fit(plants), fetch.source("trees")
     return {
         "buildings": dict(source="City of Seattle outlines 2023, heights from LiDAR", **{k: sum(b.source == k for b in houses)
                           for k in ("measured", "estimated")}, roofs=dict(Counter(b.roof for b in houses)),
