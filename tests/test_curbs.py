@@ -156,6 +156,12 @@ def test_coverage():
     assert c.coverage < 0.5 and c.source == "estimated"
 
 
+def test_an_edge_seen_on_little_of_the_street_does_not_place_the_curb():
+    p = block(edge=5.0)
+    c = right(curbs.find([street()], p[p[:, 1] > -36]))
+    assert c.coverage < 0.5 and abs(offset(c) - 25 * 0.3048 / 2) < 0.01
+
+
 def test_weak_low_curb_keeps_its_own_height():
     # Measured neighbours make the usual height 0.2 m, which a robot could not climb.
     streets = [street(line=((50 * i, 0), (50 * i, -LENGTH)), key=i) for i in range(4)]

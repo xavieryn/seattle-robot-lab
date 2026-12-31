@@ -223,7 +223,8 @@ def find(streets, points):
         near = ground[(x > x0) & (x < x1) & (z > z0) & (z < z1)]
         for side in (-1, 1):
             m = _measure(line, half[i], side, near)
-            place = _curb_line(line, side * (m["e"] or half[i]), others)
+            seen = m["e"] is not None and m["coverage"] >= MIN_COVERAGE
+            place = _curb_line(line, side * (m["e"] if seen else half[i]), others)
             found.append(Curb(f["attributes"]["COMPKEY"], side, place, m["height"],
                               "estimated" if m["why"] else "measured", m["half_gap"], m["coverage"], m["why"]))
     measured = [c.height for c in found if c.source == "measured"]
