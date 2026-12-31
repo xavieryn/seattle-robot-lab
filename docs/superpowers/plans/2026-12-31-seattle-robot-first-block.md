@@ -318,7 +318,7 @@ def test_same_seed_same_traffic():   assert same(traffic(seed=4), traffic(seed=4
 
 - [ ] **Step 2: Run** `uv run pytest tests/test_traffic.py -v`. Expected: FAIL.
 - [ ] **Step 3: Implement.** Social-force steering for people; lane following with a safe gap for cars. Counts and speeds come from `research_notes/Seattle robot simulator/sources.md`, copied to `docs/ASSUMPTIONS.md` with source or the word "guess".
-  Starting values: people 20 / 100 / 400 per hour (a guess, no count found); cars 195 per hour on 1st Ave N (city count, 2024, PM peak), no count for Aloha or Warren, so those are guesses. Walking 1.35 m/s on the flat, 0.99 at +10%, 0.69 at +20%, 0.1 m/s slower on snow. Cars 30 to 40% slower in snow.
+  Starting values: people 20 / 100 / 400 per hour (a guess, no count found); cars 195 per hour on 1st Ave N (city count, 2024, PM peak, taken south of Roy St, about 250 m south of the block, so a guess here), no count for Aloha or Warren, also guesses. Walking 1.35 m/s on the flat, 0.99 at +10%, 0.69 at +20%, 0.1 m/s slower on snow. Cars 30 to 40% slower in snow.
 - [ ] **Step 4: Add the settings panel** to the page, one control per setting, with a summary line of what is on.
 - [ ] **Step 5: Run all tests.** Expected: PASS.
 - [ ] **Step 6: Repeat the 20 pilot deliveries** in summer and winter with people and cars at normal; add them to `build/pilot.csv`.
