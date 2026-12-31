@@ -24,3 +24,7 @@ From Xavier's own research on running agents (December 2026):
 ## Look before building
 
 Before a task is handed to the coder, someone searches the web for code, data, models or methods that already do that task. The result is a short note in `research_notes/Seattle robot simulator/prior_art.md`: what exists, its licence, whether we use it, copy the idea, or build our own, and why. The coder gets that note with the task. Nothing is reused without a licence that allows it, and the orchestrator opens the licence page before anything is copied.
+
+## Helpers for the coder
+
+Changed by Xavier on 2026-12-31: the coder may start helper agents to split a task into smaller parts that run at the same time. The coder remains the single owner of the code: it writes each helper's brief, gives it a list of files no other helper touches, integrates the result, runs the whole suite and reports. Helpers make no commits, start no agents, and follow the same rules as the coder. At most four at once. The checks after each task (orchestrator's rerun, verifier, a new adversary) are unchanged.
