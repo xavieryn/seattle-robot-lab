@@ -207,19 +207,19 @@ def test_download_size():           assert total_bytes("web/data") < 20_000_000
 - Consumes: `Ground`, `Building` list, `Tree` list
 - Produces: `seasons.make(g, buildings, trees, name, case="normal", seed=0) -> Season` with `top` (surface the sensors see), `ride` (surface wheels rest on), `grip`, `drag` (all float32 grids), `cleared` (bool). `name` is `"summer"` or `"winter"`; `case` is `"low"`, `"normal"` or `"high"`.
 
-**Before this task, the orchestrator replaces the drag row:** Cool Robot measured .21 on undisturbed snow and .09 to .11 on groomed snow, with wheels twice as large, so .15 as the high value is wrong.
+Starting values, from `research_notes/Seattle robot simulator/sources.md`. **A second agent must open every source and confirm it before this task starts.** The grip values are the researcher's choice from mixed sources, not one measurement.
 
-Starting values. **Confirm each source by opening it before use; replace the value if the source disagrees.**
-
-| Surface | Grip low / normal / high | Drag | Basis |
+| Surface | Grip low / normal / high | Drag low / normal / high | Basis |
 |---|---|---|---|
 | Dry concrete | .8 | 0 | Elm Street Lab |
-| Cleared, wet | .4 / .5 / .7 | 0 | Guess; .5 is Elm Street Lab's slippery test |
-| Fresh snow, 5 cm | .2 / .3 / .4 | .05 / .10 / .15 | Grip a guess; drag top from [Dartmouth's Cool Robot](https://crobots.engineering.dartmouth.edu/papers/Crobots_ICRA_2006.pdf), Antarctic snow |
-| Packed snow | .4 | .03 | [Lund tire study](https://lup.lub.lu.se/search/files/4590032/8627412.pdf), winter car tire; drag a guess |
-| Ice patch | .05 / .08 / .19 | 0 | Lund study and a published .054 to .19 range |
+| Cleared, wet | .4 / .6 / .7 | 0 | Mixed sources |
+| Fresh snow, 5 cm | .2 / .25 / .4 | .1 / .2 / .3 | Drag: Cool Robot measured .21 in soft snow with 25 cm radius wheels; nothing found for 12 cm wheels |
+| Packed snow | .3 | .1 | Mixed sources; .09 to .11 measured on groomed snow |
+| Ice patch | .05 / .1 / .19 | 0 | Mixed sources |
 
-"Low" is the worst case for the robot: lowest grip and highest drag. Share of fronts cleared: .2 / .5 / .8, a guess (no survey found). Ice: 2% of pavement, a guess, only on cleared pavement and gutters.
+With the normal fresh-snow values a robot climbs only about 5% (grip minus drag). Most streets here are steeper, so cleared sidewalk will decide most winter deliveries. Show this to Xavier; don't tune it away.
+
+The robot's worst case pairs lowest grip with highest drag. Share of fronts cleared: .3 / .5 / .75, a guess: no Seattle survey was found, and other cities report more (search summaries only). Ice: 2% of pavement, a guess, only on cleared pavement and gutters.
 
 - [ ] **Step 1: Write the failing tests**
 
@@ -234,7 +234,7 @@ def test_same_seed_same_snow():      assert same(make("winter", seed=3), make("w
 ```
 
 - [ ] **Step 2: Run** `uv run pytest tests/test_seasons.py -v`. Expected: FAIL.
-- [ ] **Step 3: Implement `make`.** Snow settles deeper in gutters and thinner under evergreens, keeping the open-ground median. Wheels ride halfway down fresh snow (a guess, listed as one). A front is the sidewalk nearest one building. Curb ramps at corners stay uncleared unless both neighboring fronts are cleared. Roofs steeper than 45 degrees hold no snow.
+- [ ] **Step 3: Implement `make`.** Snow settles deeper in gutters and thinner under evergreens, keeping the open-ground median. Wheels sink about 4 of the 5 cm in fresh snow (CRREL relation, see sources). A front is the sidewalk nearest one building. Curb ramps at corners stay uncleared unless both neighboring fronts are cleared. Roofs steeper than 45 degrees hold no snow.
 - [ ] **Step 4: Run the tests.** Expected: PASS.
 - [ ] **Step 5: Write `docs/ASSUMPTIONS.md`** listing every value above with source or the word "guess", and add a Summer/Winter switch to the page. Extend `tests/page.mjs`: switching season must not move buildings or change a curb measurement.
 - [ ] **Step 6: Commit** `feat: summer and 5 cm winter with patchy clearing`
