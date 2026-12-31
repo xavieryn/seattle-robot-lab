@@ -259,7 +259,7 @@ def test_grip_changes_under_each_wheel(): assert yaw_drift(left_grip=.8, right_g
 ```
 
 - [ ] **Step 2: Run** `uv run pytest tests/test_robot.py -v`. Expected: FAIL.
-- [ ] **Step 3: Implement `robot.py`.** MuJoCo uses the larger friction of two touching shapes, so set the ground's to 0 and set each wheel's every physics step from `season.grip` under it. Apply drag as a force against each wheel's motion: `drag` x the load on that wheel. Physics ground is `season.ride`. Hold the wheels with a brake when the command is zero: the original motors creep downhill even with good grip. Model the 6 cm belly against `season.top`: snow above it adds drag and can stop the robot. Keep the original size, 35 kg weight and motors.
+- [ ] **Step 3: Implement `robot.py`.** MuJoCo uses the larger friction of two touching shapes, so set the ground's to 0 and set each wheel's every physics step from `season.grip` under it. Apply drag as a force against each wheel's motion: `drag` x the load on that wheel for the leading wheels, half of that for wheels rolling in their track. Physics ground is `season.ride`. Hold the wheels with a brake when the command is zero: the original motors creep downhill even with good grip. Model the 6 cm belly against `season.top`: snow above it adds drag and can stop the robot. Keep the original size, 35 kg weight and motors.
 - [ ] **Step 4: Run the physics tests.** Expected: PASS. Do not tune grip values to make them pass.
 - [ ] **Step 5: Write the failing delivery tests**
 
@@ -300,6 +300,7 @@ def test_same_seed_same_traffic():   assert same(traffic(seed=4), traffic(seed=4
 
 - [ ] **Step 2: Run** `uv run pytest tests/test_traffic.py -v`. Expected: FAIL.
 - [ ] **Step 3: Implement.** Social-force steering for people; lane following with a safe gap for cars. Counts and speeds come from `research_notes/Seattle robot simulator/sources.md`, copied to `docs/ASSUMPTIONS.md` with source or the word "guess".
+  Starting values: people 20 / 100 / 400 per hour (a guess, no count found); cars 195 per hour on 1st Ave N (city count, 2024, PM peak), no count for Aloha or Warren, so those are guesses. Walking 1.35 m/s on the flat, 0.99 at +10%, 0.69 at +20%, 0.1 m/s slower on snow. Cars 30 to 40% slower in snow.
 - [ ] **Step 4: Add the settings panel** to the page, one control per setting, with a summary line of what is on.
 - [ ] **Step 5: Run all tests.** Expected: PASS.
 - [ ] **Step 6: Repeat the 20 pilot deliveries** in summer and winter with people and cars at normal; add them to `build/pilot.csv`.

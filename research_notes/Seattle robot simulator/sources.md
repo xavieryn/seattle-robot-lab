@@ -94,3 +94,68 @@ Computed from NOAA GHCN-Daily, Sea-Tac station USW00024233 (downloaded and analy
 - Minneapolis, city proactive inspections 2019-2021: about 94-95% compliance (up from 89% at first round). Their page refused my download (403). https://lims.minneapolismn.gov/Download/RCAV2/31693/Sidewalk-Snow-and-Ice-Removal-Report.pdf . Inspected days after the deadline, in a city with far more snow practice.
 - Regina, surveys: 75% (2007), 72% (2010/11).
 - **For us:** a guess. Test low 30% and high 75%; Seattle likely clears less than snow-belt cities (judgement, no source).
+
+## C. People and cars
+
+### C10. Traffic and pedestrian volumes
+**Cars** (opened: live query of SDOT `2024_Arterial_Traffic_Volumes`, https://services.arcgis.com/ZOyb2t4B0UYuYNYH/arcgis/rest/services/2024_Arterial_Traffic_Volumes/FeatureServer/0 ; both directions; sure). AWDT = average weekday daily; AM/PM = peak hour.
+
+| Segment | Lat | AWDT | AM peak /h | PM peak /h | Count date |
+|---|---|---|---|---|---|
+| Queen Anne Ave N, S of Highland Dr | 47.6257-47.6323 | 12,277 | 826 | 978 | 2024-04-30 |
+| Queen Anne Ave N, N of Mercer St | 47.6246-47.6255 | 8,942 | 591 | 754 | 2024-02-01 |
+| 1st Ave N, S of Roy St | 47.6246-47.6255 | 2,033 | 133 | 195 | 2024-02-01 |
+| 1st Ave N, further south | 47.6186-47.6246 | 7,879 | - | - | 2015 study |
+
+- Aloha St and Warren Ave N: **no count** (not arterials in the layer).
+- **For us:** Queen Anne Ave N about 800-1,000 cars/h at peak; midday about 600 (guess: ~5% of AWDT per hour); side streets well under 100 (guess).
+
+**People:** **no hourly count found** for these streets. SDOT's 2025 Traffic Report (opened, https://www.seattle.gov/documents/Departments/SDOT/About/DocumentLibrary/Reports/2025_Traffic_Report.pdf ) shows citywide quarterly pedestrian counts only as a map (p.31), no table. An older SDOT application cites about 50 crossings/h at Queen Anne Ave N and W Lee St (summary only; different location). **For us:** setting, labelled guess: low 20, medium 100, high 400 people/h per sidewalk.
+
+### C11. Walking speed; cars on snow
+- Flat: comfortable 1.39 m/s median, range 1.31-1.96, in a small test group (opened): https://pmc.ncbi.nlm.nih.gov/articles/PMC6678553/ . Toronto 1.35 ± 0.31 m/s (summary only).
+- Slope, Tobler's function v = 6 exp(-3.5 |S+0.05|) km/h (formula from search summary of https://en.wikipedia.org/wiki/Tobler%27s_hiking_function ; a hiking rule, not sidewalks). Computed: flat 1.40 m/s; +10% 0.99; +20% 0.69; -10% 1.40; -20% 0.99.
+- Snow: about 0.10 m/s slower than clear ground (summary only, https://www.tots.upol.cz/pdfs/tot/2021/03/07.pdf ). NTNU 2021 winter study exists but gave no numbers on the page I could read.
+- Cars: FHWA says arterial speeds drop 30-40% on snowy or slushy pavement: https://ops.fhwa.dot.gov/weather/weather_events/snow_ice.htm
+- Stopping: braking distance on packed snow 3-5 times dry concrete (summary only; old test, https://onlinepubs.trb.org/onlinepubs/hrbproceedings/27/27-034.pdf ). Computed v^2/(2 mu g) at 11 m/s (25 mph): 9 m at mu 0.7, 21 m at mu 0.3, plus reaction distance (~11-17 m at 1-1.5 s).
+- **For us:** walkers 1.35 m/s flat, Tobler ratio on slopes, minus 0.1 m/s in snow; cars 0.65 x normal speed in snow.
+
+### C12. Free 3D models (not downloaded)
+| Asset | Licence | Formats | Link | Checked |
+|---|---|---|---|---|
+| Quaternius Universal Animation Library (animated mannequin) | CC0 | FBX, GLB, Blend | https://quaternius.com/packs/universalanimationlibrary.html | opened |
+| Quaternius Universal Base Characters (22) | CC0 | FBX, OBJ, Blend, glTF | https://quaternius.com/packs/universalbasecharacters.html | opened |
+| Quaternius Ultimate Modular Men (11, animated) | CC0 | FBX, OBJ, Blend (no glTF) | https://quaternius.com/packs/ultimatemodularcharacters.html | opened |
+| Quaternius Cars Pack (8) | CC0 | FBX, OBJ, Blend (convert) | https://quaternius.com/packs/cars.html | opened |
+| Kenney Car Kit | CC0 | glTF, OBJ, FBX | https://kenney.nl/assets/car-kit | summary only (site returned 403) |
+
+- File sizes not checked. All are low-poly, stylised. CC0 needs no credit.
+
+## D. Methods
+
+### D13. Curb height from airborne LiDAR
+- Vosselman and Liang, "Detection of curbstones in airborne laser scanning data" (ISPRS 2009, opened): https://www.isprs.org/proceedings/XXXVIII/3-W8/papers/p42.pdf . Data 20 pts/m2, FLI-MAP 400 (low-altitude helicopter).
+  - "Curbstones of only 10 cm height can be clearly seen"; "Fitting a planar surface to either side of the curbstone results in an estimated height standard deviation of 1-2 cm."
+  - Curb **position** RMS vs GPS: 0.18 m at 20 pts/m2, 0.25 at 10, 0.33 at 5; 0.08 m on straight sections. Completeness 0.86, 0.77, 0.58. Parked cars hide curbs (50-86% complete).
+- Method: (1) take curb line from position prior (street width / city layer); (2) gather ground points in a few metres of curb on both sides; (3) fit a plane or line to road and to sidewalk separately, excluding about 0.3-0.5 m at the edge; (4) height = gap evaluated at the curb line; (5) report repeatability between block halves. Sigmoid fit to the step is an alternative (Zhou et al. 2012, not opened).
+- Difference from the paper: averaging a blurred profile alone loses the step; two-sided fits do not. Steps 2-4 details are my recommendation.
+- **Not found:** validated curb-height error against field survey at 2-16 pts/m2. 1-2 cm is an internal fit estimate at 20 pts/m2, so do not quote it as our accuracy.
+
+### D14. Wheel in 5 cm snow for MuJoCo
+**Recommend: MuJoCo contact friction + an applied resistance force + a lowered contact surface. Not Bekker-Wong.**
+- MuJoCo has point contacts with "tangential, torsional and rolling friction" (https://mujoco.readthedocs.io/en/stable/computation/index.html , opened). No deformable snow terrain that I know of; Bekker-Wong would be custom code applying forces each step.
+- Bekker-Wong is the standard theory for snow vehicles but needs snow parameters we do not have, and a Dartmouth rigid-wheel paper notes added effects (bulldozing, slip-sinkage) outside it (opened: https://par.nsf.gov/servlets/purl/10304353). Cool Robot's Bekker prediction (compaction 0.15, total 0.24) vs measured 0.21 shows the order of magnitude can be right.
+- Model per wheel, fresh snow (values from B7, extrapolated):
+  1. Sinkage z = h (1 - rho0/0.5), rho0 in Mg/m3 (CRREL). h 5 cm, rho0 0.1-0.2: z = 3-4 cm. Set the wheel's ground at snow surface minus z.
+  2. Resistance force opposing motion = c x wheel normal load; c = 0.2 (test 0.1-0.3) for the leading wheel on each side; 0.5 c for followers in the rut (my guess).
+  3. Sliding friction mu 0.25 (0.1-0.4); ice 0.1; packed snow mu 0.3, c 0.1, z = 0.
+  4. Body contact with snow if z or depth exceeds 6 cm clearance.
+- Apply c through an external force, not MuJoCo's rolling friction (rolling friction is a length-unit torque coefficient, only active for some contact settings; check docs).
+- Real tests: Cool Robot (B7); SnoBot and SnoBot-2, Lever et al. 2009, resistance from compaction can exceed 20% of weight (summary only, https://www.sciencedirect.com/science/article/abs/pii/S0022489808000839); FrostyBoy 3-4 cm sinkage at 60 kPa.
+- Not captured: slip-sinkage, digging in, snow build-up. No test found of a robot this size in 5 cm of wet snow.
+
+### D15. Prior work, 2025-2026. Do not claim "first".
+- Commercial delivery robots already run in snow and get stuck: Chicago (Serve, Coco) winter 2026, https://chicago.suntimes.com/business/2026/delivery-robots-chicago-food-coco-robotics ; Avride blog on snow handling (early 2025), https://medium.com/avride/how-avrides-four-wheeled-delivery-robots-handle-snow-5e5650ec6bf8 ; Yandex delays in Moscow. All summary only.
+- Route planning for sidewalk delivery robots under uncertainty: https://arxiv.org/abs/2507.12067 (abstract list only).
+- Sidewalk hazard reconstruction benchmark: https://arxiv.org/abs/2612.33755 (abstract list only).
+- **Not found:** a 2025-2026 paper or open simulator combining real hilly city geometry, snow physics and a delivery robot. Search was short (a few web queries, one arXiv query), so absence is weak evidence. Safe wording: "adds hills and snow to the Elm Street approach".
