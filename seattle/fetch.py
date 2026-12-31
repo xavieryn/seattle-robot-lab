@@ -5,17 +5,22 @@ Boxes are (west, south, east, north) in degrees.
 """
 import datetime
 import functools
+import hashlib
 import http.client
+import inspect
 import io
 import json
 import math
 import os
+import pickle
 import ssl
 import threading
 import time
 import urllib.error
 import urllib.parse
 import urllib.request
+import zipfile
+import zlib
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
@@ -44,9 +49,13 @@ LAYERS = {
 PAGE = 2000
 MARGIN = 20  # metres kept around the block
 NOISE = (7, 18)
+TEMPORARY = (408, 429)  # retried, like every 5xx
+MAX_SHIFT = 0.25  # metres between LiDAR roofs and building outlines
+MIN_WALLS = 15  # facing each way; below about 30 in all, the shift is as uncertain as MAX_SHIFT
 
 _SSL = ssl.create_default_context(cafile=certifi.where())
 _sources_lock = threading.Lock()
+_locks = {name: threading.Lock() for name in (*LAYERS, "lidar")}  # one download of each at a time
 
 
 def _block_box():
@@ -58,17 +67,41 @@ def _block_box():
 BOX = _block_box()
 
 
-def _get(url):
+class _Temporary(Exception):
+    pass
+
+
+def _open(url):
     request = urllib.request.Request(url, headers={"User-Agent": "python-urllib"})
-    for wait in (1, 3, None):
+    with urllib.request.urlopen(request, timeout=60, context=_SSL) as r:
+        return r.read()
+
+
+def _is_temporary(code):
+    return isinstance(code, int) and (code in TEMPORARY or 500 <= code < 600)
+
+
+def _get(url, parse=bytes):
+    """The parsed reply. Temporary failures get three more tries."""
+    for wait in (1, 3, 9, None):
         try:
-            with urllib.request.urlopen(request, timeout=60, context=_SSL) as r:
-                return r.read()
-        except (OSError, http.client.HTTPException) as e:  # URLError, timeouts, cut-off replies
-            client_error = isinstance(e, urllib.error.HTTPError) and e.code < 500
-            if wait is None or client_error:
+            return parse(_open(url))
+        except (OSError, http.client.HTTPException, _Temporary) as e:  # URLError, timeouts, cut-off replies
+            permanent = isinstance(e, urllib.error.HTTPError) and not _is_temporary(e.code)
+            if wait is None or permanent:
                 raise
             time.sleep(wait)
+
+
+def _features(body):
+    """ArcGIS reports its own failures inside a 200 reply."""
+    page = json.loads(body)
+    if "features" in page:
+        return page
+    error = page.get("error", "no features in reply")
+    if isinstance(error, dict) and _is_temporary(error.get("code")):
+        raise _Temporary(f"ArcGIS: {error}")
+    raise RuntimeError(f"ArcGIS: {error}")
 
 
 def _replace(path, data):
@@ -78,13 +111,42 @@ def _replace(path, data):
     os.replace(part, path)
 
 
+def _sources(cache):
+    try:
+        sources = json.loads((cache / "sources.json").read_text())
+        return sources if isinstance(sources, dict) else {}
+    except (FileNotFoundError, ValueError):
+        return {}
+
+
 def _record(cache, name, **entry):
     with _sources_lock:
-        path = cache / "sources.json"
-        sources = json.loads(path.read_text()) if path.exists() else {}
+        sources = _sources(cache)
         entry["time"] = datetime.datetime.now(datetime.UTC).isoformat(timespec="seconds")
         sources[name] = entry
-        _replace(path, json.dumps(sources, indent=1, sort_keys=True).encode())
+        _replace(cache / "sources.json", json.dumps(sources, indent=1, sort_keys=True).encode())
+
+
+def _fingerprint(*parts):
+    """Changes with the values given and with the source code of the functions given."""
+    text = [inspect.getsource(p) if callable(p) else repr(p) for p in parts]
+    return hashlib.sha256("\n".join(text).encode()).hexdigest()[:16]
+
+
+def _cached(cache, name, key, read, download):
+    """What read() finds under this key; downloads when missing, damaged, outdated or unrecorded."""
+    with _locks[name]:
+        if name in _sources(cache):
+            try:
+                found_key, data = read()
+                if found_key == key:
+                    return data
+            except (OSError, EOFError, ValueError, TypeError, KeyError, zipfile.BadZipFile, zlib.error,
+                    pickle.UnpicklingError):
+                pass
+        cache.mkdir(parents=True, exist_ok=True)
+        download()
+        return read()[1]
 
 
 def _shape(geometry):
@@ -102,7 +164,7 @@ def _shape(geometry):
     return Point(local([[geometry["x"], geometry["y"]]])[0])
 
 
-def _download_layer(name, cache, box):
+def _download_layer(name, cache, box, key):
     query = dict(
         where="1=1", geometry=",".join(f"{v:.9f}" for v in box), geometryType="esriGeometryEnvelope",
         inSR=4326, outSR=2926, spatialRel="esriSpatialRelIntersects", outFields="*",
@@ -113,24 +175,24 @@ def _download_layer(name, cache, box):
     while True:
         url = base + urllib.parse.urlencode(query | {"resultOffset": len(features)})
         first = first or url
-        page = json.loads(_get(url))
-        if "features" not in page:
-            raise RuntimeError(f"{name}: {page.get('error', 'no features in reply')}")
+        page = _get(url, _features)
         features += page["features"]
         if not page.get("exceededTransferLimit") or not page["features"]:
             break
-    _replace(cache / f"{name}.json", json.dumps({"box": box, "features": features}).encode())
+    _replace(cache / f"{name}.json", json.dumps({"key": key, "features": features}).encode())
     _record(cache, name, url=first, count=len(features))
 
 
 def layer(name, cache=RAW, box=BOX):
     """Features that touch the box, whole (not cut at its edge)."""
     cache, box = Path(cache), [float(v) for v in box]
-    path = cache / f"{name}.json"
-    if not path.exists() or json.loads(path.read_text())["box"] != box:
-        cache.mkdir(parents=True, exist_ok=True)
-        _download_layer(name, cache, box)
-    features = json.loads(path.read_text())["features"]
+    key = _fingerprint(box, CITY, LAYERS[name], PAGE, _download_layer)
+
+    def read():
+        saved = json.loads((cache / f"{name}.json").read_text())
+        return saved["key"], [dict(f) for f in saved["features"]]
+
+    features = _cached(cache, name, key, read, lambda: _download_layer(name, cache, box, key))
     if name == "trees":
         features = [f for f in features if f["attributes"]["CURRENT_STATUS"] == "INSVC"]
     return [{"attributes": f["attributes"], "geometry": _shape(f.get("geometry"))} for f in features]
@@ -142,9 +204,9 @@ def _box_3857(box):
     return mx(box[0]), my(box[1]), mx(box[2]), my(box[3])
 
 
-def _download_lidar(cache, box):
+def _download_lidar(cache, box, key):
     west, south, east, north = _box_3857(box)
-    bounds = json.loads(_get(LIDAR + "ept.json"))["bounds"]
+    bounds = _get(LIDAR + "ept.json", json.loads)["bounds"]
     width = bounds[3] - bounds[0]
 
     def touches(key):
@@ -155,40 +217,44 @@ def _download_lidar(cache, box):
 
     def read(key):
         las = laspy.read(io.BytesIO(_get(f"{LIDAR}ept-data/{key}.laz")))
+        if len(las) != nodes[key]:
+            raise RuntimeError(f"LiDAR file {key}: {len(las)} points, the index says {nodes[key]}")
         x, y = np.asarray(las.x), np.asarray(las.y)
         m = (x >= west) & (x <= east) & (y >= south) & (y <= north)
-        m &= ~np.isin(las.classification, NOISE)
+        m &= ~np.isin(las.classification, NOISE) & (np.asarray(las.withheld) == 0)
         return np.column_stack([x, y, las.z, las.classification, las.return_number])[m]
 
-    nodes, pages = [], ["0-0-0-0"]
+    nodes, pages = {}, ["0-0-0-0"]  # nodes: file name to its number of points
     with ThreadPoolExecutor(12) as pool:
         while pages:  # hierarchy pages, one level of files at a time
-            fetched = pool.map(lambda k: json.loads(_get(f"{LIDAR}ept-hierarchy/{k}.json")), pages)
+            fetched = pool.map(lambda k: _get(f"{LIDAR}ept-hierarchy/{k}.json", json.loads), pages)
             found = [(k, n, page) for page, h in zip(pages, fetched) for k, n in h.items() if touches(k)]
-            nodes += [k for k, n, _ in found if n > 0]
+            nodes |= {k: n for k, n, _ in found if n > 0}
             pages = [k for k, n, page in found if n == -1 and k != page]
-        nodes = sorted(set(nodes))
-        points = np.vstack(list(pool.map(read, nodes)))
+        points = np.vstack(list(pool.map(read, sorted(nodes))))
     data = io.BytesIO()
-    np.savez_compressed(data, box=box, points=points)
+    np.savez_compressed(data, key=key, points=points)
     _replace(cache / "lidar.npz", data.getvalue())
-    _record(cache, "lidar", url=LIDAR + "ept.json", count=len(points), nodes=nodes)
+    _record(cache, "lidar", url=LIDAR + "ept.json", count=len(points), nodes=sorted(nodes))
 
 
 def lidar(cache=RAW, box=BOX):
-    """Points in the box, one row each: x, z, elevation (m), class, return number."""
+    """Points in the box, one row each: x, z, elevation (m), class, return number.
+
+    Without withheld points and noise. Raises if roofs do not line up with the building outlines.
+    """
     cache, box = Path(cache), [float(v) for v in box]
-    path = cache / "lidar.npz"
-    if path.exists():
-        with np.load(path) as f:
-            fresh = f["box"].tolist() == box
-    if not path.exists() or not fresh:
-        cache.mkdir(parents=True, exist_ok=True)
-        _download_lidar(cache, box)
-    with np.load(path) as f:
-        points = f["points"]
+    key = _fingerprint(box, LIDAR, NOISE, _box_3857, _download_lidar)
+
+    def read():
+        with np.load(cache / "lidar.npz") as f:
+            return str(f["key"]), f["points"]
+
+    points = _cached(cache, "lidar", key, read, lambda: _download_lidar(cache, box, key))
     x, z = frame.from_3857(points[:, 0], points[:, 1])
-    return np.column_stack([x, z, points[:, 2:]])
+    points = np.column_stack([x, z, points[:, 2:]])
+    _check_alignment(cache, box, points, _sources(cache)["lidar"]["time"] + key)
+    return points
 
 
 def _roof_points(points):
@@ -197,8 +263,12 @@ def _roof_points(points):
     The LiDAR has no building class; flatness is what separates roofs from trees.
     """
     ground = points[points[:, 3] == 2]
+    if len(ground) < 4:
+        return np.zeros((0, 2))
     above = points[:, 2] - LinearNDInterpolator(ground[:, :2], ground[:, 2])(points[:, :2])
     high = points[(above > 2.5) & (points[:, 3] != 2), :3]
+    if len(high) < 10:
+        return np.zeros((0, 2))
     near = high[cKDTree(high).query(high, k=10)[1]]
     near = near - near.mean(1, keepdims=True)
     spread, axes = np.linalg.eigh(np.einsum("nki,nkj->nij", near, near) / 10)
@@ -235,7 +305,7 @@ def wall_offsets(points, buildings):
                 end = len(d) / per_m - 2
                 if abs(end) < 1.5:
                     walls.append([*out, end])
-    return np.array(walls)
+    return np.array(walls).reshape(-1, 3)
 
 
 def fit_shift(walls):
@@ -252,16 +322,36 @@ def roof_shift(points, buildings):
     return fit_shift(wall_offsets(points, buildings))
 
 
+def _check_alignment(cache, box, points, lidar_key):
+    """Record the shift for this LiDAR in sources.json; raise if it is too large or cannot be judged."""
+    buildings = layer("buildings", cache, box)
+    key = _fingerprint(lidar_key, MIN_WALLS, [b["geometry"].wkb_hex for b in buildings],
+                       _roof_points, wall_offsets, fit_shift, _check_alignment)
+    found = _sources(cache).get("lidar_alignment", {})
+    if found.get("key") != key:
+        walls = wall_offsets(points, buildings)
+        # Walls that face the least covered direction, counted by how squarely they face it.
+        facing = float(np.linalg.eigvalsh(walls[:, :2].T @ walls[:, :2])[0])
+        dx, dz = fit_shift(walls) + 0.0 if facing >= MIN_WALLS else (None, None)
+        found = dict(key=key, walls=len(walls), walls_weakest_direction=round(facing, 1),
+                     dx=dx if dx is None else round(float(dx), 3), dz=dz if dz is None else round(float(dz), 3))
+        _record(cache, "lidar_alignment", **found)
+    if found["dx"] is None or found["walls_weakest_direction"] < MIN_WALLS:
+        raise RuntimeError(f"LiDAR alignment: too few walls to judge ({found['walls']} in all, "
+                           f"{found['walls_weakest_direction']} in the weakest direction, need {MIN_WALLS})")
+    size = math.hypot(found["dx"], found["dz"])
+    if size > MAX_SHIFT:
+        raise RuntimeError(f"LiDAR alignment: roofs are {size:.2f} m from the building outlines, over "
+                           f"{MAX_SHIFT} m (x {found['dx']:+.2f}, z {found['dz']:+.2f} would fit)")
+
+
 def main():
     with ThreadPoolExecutor(8) as pool:
         points = pool.submit(lidar)
         layers = dict(zip(LAYERS, pool.map(layer, LAYERS)))
         points = points.result()
-    dx, dz = roof_shift(points, layers["buildings"])
-    # Up to 0.25 m is left alone. Over that, a test fails: the shift must then go into lidar().
-    _record(RAW, "lidar_alignment", dx=round(dx, 3), dz=round(dz, 3), applied=False)
     print({name: len(f) for name, f in layers.items()}, "lidar", points.shape)
-    print(f"shift that fits LiDAR roofs to outlines: x {dx:+.2f} m, z {dz:+.2f} m, not applied")
+    print("shift that fits LiDAR roofs to outlines, not applied:", _sources(RAW)["lidar_alignment"])
 
 
 if __name__ == "__main__":
