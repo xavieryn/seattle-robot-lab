@@ -1,0 +1,6 @@
+<!doctype html><meta charset="utf-8"><title>Step 0: the docs example</title>
+<body style="margin:0"><div style="position:relative;height:100vh"><canvas style="width:100%;height:100%"></canvas></div>
+<script type="module">
+import { openModel } from 'https://openstreet3d.org/lib/model.js'
+window.street = await openModel(document.querySelector('canvas'))
+</script>

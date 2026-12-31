@@ -1,0 +1,29 @@
+## Sidewalks_(Active) 334
+  SW_WIDTH: filled 313/334 min 22 med 72 max 180
+  CURBTYPE: filled 333/334 [('410A', 230), ('410C', 65), ('MONO', 10), ('AR', 10), ('NONE', 9), ('OTH', 5), ('G', 2)]
+  SURFTYPE: filled 334/334 [('PCC', 310), ('UIMPRV', 20), ('PCC-TS', 3), ('BR', 1)]
+  PRIMARYCROSSSLOPE: filled 303/334 min -3.1 med 1.9000000000000001 max 11.700000000000001
+  CONDITION: filled 310/334 [('FAIR', 121), ('GOOD', 112), ('EXCELLENT', 46), ('POOR', 24), ('VERY-POOR', 7)]
+## Curb_Ramps_(Active) 346
+  RAMP_WIDTH: filled 314/346 min 30 med 48.0 max 150
+  CONDITION: filled 314/346 [('GOOD', 263), ('FAIR', 50), ('POOR', 1)]
+## Sidewalk_Observation 1093
+  OBSERVATION_TYPE: filled 1093/1093 [('HEIGHTDIFF', 671), ('SURFCOND', 213), ('OBSTRUCT', 192), ('XSLOPE', 17)]
+  UPLIFT_HEIGHT: filled 671/1093 min 0.5 med 0.80000001 max 12.60000038
+  ISOLATED_CROSS_SLOPE: filled 17/1093 min 7 med 9.39999962 max 27.39999962
+  MIN_WIDTH_OBS: filled 38/1093 min 10 med 29.5 max 35
+  HEIGHT_DIFFERENCE_TYPE: filled 671/1093 [('UPLIFT', 569), ('SETTLING', 97), ('VAULTLID', 5)]
+## Seattle_Streets_1 169
+  SLOPE_PCT: filled 163/169 min 1 med 4 max 25
+  SURFACEWIDTH: filled 141/169 min 10 med 25 max 98
+  SPEEDLIMIT: filled 168/169 min 20 med 20.0 max 25
+## Marked_Crosswalks_(Active) 55
+  WIDTH: filled 0/55 []
+## SDOT_Trees_CDL 891
+  SCIENTIFIC_NAME: filled 891/891 [('Prunus serrulata', 62), ('Crataegus monogyna', 41), ('Prunus laurocerasus', 40), ('Acer palmatum', 34), ('Cornus florida', 34), ('Cornus kousa', 28), ('Acer macrophyllum', 26)]
+  GENUS: filled 885/891 [('Prunus', 149), ('Acer', 146), ('Cornus', 94), ('Crataegus', 53), ('Quercus', 43), ('Magnolia', 28), ('Castanea', 26)]
+  DIAM: filled 882/891 min 1 med 6.0 max 53
+  TREEHEIGHT: filled 1/891 min 59 med 59 max 59
+  CURRENT_STATUS: filled 891/891 [('INSVC', 856), ('REMOVED', 23), ('PLANNED', 11), ('OUTSVC', 1)]
+## Building_Outlines_2023 592
+  AREA: filled 592/592 min 155.4398527 med 2021.179695645 max 82412.43269383
