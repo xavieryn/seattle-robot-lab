@@ -116,3 +116,89 @@ TREE_ALLOMETRY = {
 - 17 "at least" crowns: 16 predictions are at or above the measured floor.
 - Likely reasons, not proven: Seattle street trees are pruned and root-bound while these are park trees; the flight was mid-April (thin leaves); crowns that could be measured are the isolated, smaller ones.
 - **Advice:** height already comes from LiDAR, so keep it. For crowns without a measurement, a height-based correction is safer than raw DBH: multiply the prediction by (LiDAR height / predicted H), limited to 0.5-1.2, then never go below the LiDAR floor. That correction is my suggestion and is untested.
+
+## The real robot
+
+Only Starship, Serve and the Washington rule were checked. Coco, Kiwibot, Amazon Scout, Cartken, Avride, Ottonomy: **no specs opened** (pages 403/404 or not searched).
+
+| Fact | Value | Source (kind) |
+|---|---|---|
+| Starship mass empty | "approx. 38kg / 83 lbs. without cargo" | https://www.starship.xyz/faq/ (maker, opened) |
+| Same, other sources | 35 kg total (https://wevolver.com/specs/starship-technologies-starship-robot), 25 kg (Wikipedia), 23 kg (dimensions.com) | third party; older models likely |
+| Payload, box | 10 kg; box 400 x 320 x 340 mm | Wevolver (third party) |
+| Size, no flag | 697 x 569 x 571 mm | Wevolver (third party) |
+| Speed | about 4 mph / 6.4 km/h (1.8 m/s) | maker FAQ |
+| Wheels, curbs | 6 wheels, bogie, goes up and down curbs; **no height given** | maker FAQ |
+| Snow, rain | "almost all weather conditions"; "significant snowfall" may pause service until sidewalks are swept | maker FAQ |
+| Battery, sensors | 1260 Wh, over 12 h driving; ultrasonics, 12 cameras, radar | Wevolver |
+| Serve Gen3 | top 11 mph (4.9 m/s), larger wheels, suspension; 14 h / 48 miles | https://newatlas.com/technology/serve-robotics-third-generation-autonomous-delivery-robot/ (press, opened); no mass found |
+| Washington law | under **120 lb (54.4 kg) without cargo**, max **6 mph (2.7 m/s)** | https://app.leg.wa.gov/RCW/default.aspx?cite=46.75&full=true (regulator, opened) |
+| Seattle permit for delivery robots | **none found** | one search |
+| Wheel diameter, driven wheels, clearance, curb height, max slope, motor torque | **not found** for any real robot | - |
+
+### Physics (computed; inputs marked guess are mine)
+Guesses: body centre of mass 0.25 m up, payload centre 0.38 m, half track and half wheelbase 0.25 m, wheel radius 0.12 m.
+
+| | empty 38 | meal 41.5 | full 48 kg |
+|---|---|---|---|
+| Centre of mass height | 0.25 m | 0.26 m | 0.28 m |
+| Static tip angle (side or pitch) | 45 deg | 44 | 42 |
+| Torque per wheel, 20% slope, dry (c .02) / snow (c .2), six driven | 1.6 / 2.9 Nm | 1.8 / 3.2 | 2.0 / 3.7 |
+| Same, two driven | 4.8 / 8.8 Nm | 5.3 / 9.6 | 6.1 / 11.1 |
+| Power at 1.5 m/s | 121 / 219 W | 132 / 240 | 152 / 277 |
+
+- (a) Payload barely matters for static tipping on slopes we have (max 25% = 14 deg). Dynamic tipping at a curb needs the simulation.
+- (b) Grip-limited grade, ignoring rolling resistance: all wheels driven about mu (.6, .3, .1); only a third of the load on driven wheels about mu/3 (20%, 10%, 3%). Subtract c in snow. Real robots' driven wheels not found; six-driven is an assumption.
+- (c) Sinkage: the CRREL relation (sources.md E16/B7) does not depend on load: 2 cm snow gives about 1.2-1.6 cm, 5 cm about 3-4 cm. It was fitted to vehicles, so this is an extrapolation.
+- (d) Braking distance from 1.5 / 1.8 m/s (no reaction time): mu .6: 0.19 / 0.28 m; .3: 0.38 / 0.55; .1: 1.15 / 1.65.
+- (e) Elm Street's 12 Nm per wheel is 3-6 times what a 20% slope needs; realistic motor torque unknown. It is probably generous, so test 4, 8, 12 Nm.
+
+### Recommended robot
+
+| Parameter | Value | Range to test | Basis |
+|---|---|---|---|
+| Empty mass | **38 kg** | 25-45 | maker |
+| Payload | empty 0, meal **3.5**, full **10 kg** | - | full: third party; meal: your 2-5 kg |
+| Length x width x height | 0.70 x 0.57 x 0.57 m | - | third party |
+| Speed | 1.5 m/s usual, 1.8 max | 1.0-1.8 | maker max; usual is a guess |
+| Wheels | 6, radius 0.12 m, all driven | radius 0.10-0.13; 6 or 2 driven | count: maker; rest guess |
+| Suspension | bogie or per-wheel travel | - | maker says bogie |
+| Torque per wheel | 8 Nm | 4-12 | guess |
+| Ground clearance | 6 cm | 4-10 | guess |
+
+### Where Elm Street's robot differs
+- **35 kg with no payload**: lighter than the maker's 38 kg empty, and 13 kg lighter than a full one.
+- Width over wheels 0.67 m vs 0.57 m, so it is wider (more stable, fits less).
+- Each wheel on its own sprung slider, not a bogie. Curb results (8 cm always, 18 cm never) are that model's behaviour, **not a measured real robot**; no real curb height was found to check them.
+- Speed (1.5 m/s) and size length are close. Its torque and friction 0.8 are its own choices.
+
+### What it sees: sensors, night and rain
+
+**Sensors.** Starship (maker FAQ, https://www.starship.xyz/faq/ , opened): twelve cameras, radar, time-of-flight, "identifying objects up to 200 feet away" (61 m). Wevolver adds ultrasonics. Serve Gen3 has an Ouster lidar (press, newatlas). Camera placement, stereo, IMU, odometry and GPS details were **not confirmed**; other makers not checked.
+
+**Night.** Washington law (RCW 46.75, opened): between sunset and sunrise, a light on front and rear, visible on all sides in clear weather from at least 500 feet; Starship's FAQ states the same. These lights make the robot seen; they are not stated to light its path.
+
+**Measured evidence**
+- Lidar in rain: Goodin et al. 2019 (opened), https://www.cavs.msstate.edu/publications/docs/2019/01/16156Goodin_et_al_2019_Electronics.pdf : return power ~ (rho/z^2) exp(-2 alpha z), alpha = 0.01 R^0.6 per metre, R in mm/h. Solved by me for a 20% reflective target: a lidar rated 100 m (90% target) reaches 47 / 29 / 21 / 16 m at 0 / 2.5 / 10 / 25 mm/h; rated 50 m: 24 / 17 / 14 / 11 m.
+- Road tests (search summary only, https://pmc.ncbi.nlm.nih.gov/articles/PMC10422612 ): dark metal targets at 20-30 m missed in 30-40 mm/h rain or fog under 50 m; fog thicker than rain in effect.
+- Stereo depth outdoors (abstract opened, https://pmc.ncbi.nlm.nih.gov/articles/PMC12736762/ ): error grows with distance and angle, "up to 3.5 m with targets at 16 m"; depends on lighting; the active projector helps little outdoors. No rain or night figures found.
+- Camera at night or in rain: no detection rate usable here was opened. FHWA's night-rain headlamp study (opened) compares lamp types for human drivers, not robot cameras.
+
+**Model to code.** Ranges in m as low / typical / high. **Only the lidar rain factor and the 61 m ceiling are sourced; every other number is my guess.**
+
+| Condition | Person | Car | Curb or drop | Ground height noise (1 sigma, cm) | Missed per look | False per minute |
+|---|---|---|---|---|---|---|
+| Clear day | 15 / 25 / 40 | 25 / 40 / 60 | 3 / 5 / 8 | 0.5 / 1 / 2 | 0.01 | 0.05 |
+| Overcast | 15 / 25 / 40 | 25 / 40 / 60 | 3 / 5 / 8 | 0.5 / 1 / 2 | 0.01 | 0.05 |
+| Low sun into camera | 5 / 12 / 25 | 10 / 20 / 40 | 2 / 4 / 6 | 1 / 2 / 4 | 0.08 | 0.2 |
+| Light rain (2.5 mm/h) | 12 / 18 / 30 | 20 / 30 / 45 | 2 / 4 / 6 | 1 / 2 / 4 (wet glare) | 0.03 | 0.2 |
+| Heavy rain (10-25) | 6 / 12 / 20 | 12 / 20 / 30 | 1 / 2.5 / 4 | 2 / 4 / 8 | 0.10 | 1 |
+| Fog | 6 / 12 / 25 | 10 / 20 / 35 | 1.5 / 3 / 5 | 1 / 2 / 4 | 0.08 | 0.3 |
+| Dusk | 10 / 18 / 30 | 20 / 35 / 50 | 2 / 4 / 6 | 0.5 / 1.5 / 3 | 0.03 | 0.1 |
+| Night, street lights | 8 / 15 / 25 | 20 / 35 / 50 | 2 / 3.5 / 5 | 1 / 2 / 3 | 0.05 | 0.15 |
+| Night, dark | 3 / 8 / 15 | 15 / 30 / 45 | 1 / 2 / 4 | 1 / 2.5 / 5 | 0.15 | 0.3 |
+| Falling snow | 6 / 12 / 25 | 12 / 20 / 35 | 1 / 2 / 4 | 2 / 3 / 6 | 0.10 | 1 |
+
+- Lidar, if modelled: multiply range by the Goodin ratio, about 0.6 at 2.5 mm/h and 0.45 at 10 (rated 100 m).
+- Snow on the ground hides the curb whatever the light: the sensor sees the snow surface (design already says so).
+- Braking needs under 2 m at 1.5 m/s (table above), so person range rarely binds; curb range and height noise matter more.

@@ -310,3 +310,77 @@ City `SLOPE_PCT` (block average) on the steepest streets used: Warren Ave N 18, 
 - Summer: plausible if the robot holds about 12% for long stretches and can manage a short steeper spot. Check against the chosen robot's grade limit (not researched here).
 - Winter, 5 cm snow (reasoning, not measured): likely failure on the climb. A 12-18% grade needs friction of at least 0.12-0.18 just to stand, plus more to push through snow and accelerate; unshovelled sidewalk, ploughed berms at curb ramps and unmarked crossings are further stops. The robot goes uphill loaded and comes down braking.
 - Fallback if shop status matters more than grade: Caffe Ladro (409 m) but with 100 m over 15%.
+
+## 9. Game-like controls
+
+### Patterns worth copying
+
+"Memory" = from general knowledge of the product, not opened.
+
+| Pattern | Example | Why it feels natural |
+|---|---|---|
+| Drag a time-of-day slider, world changes under your finger | Flight Simulator weather panel (forum posts, search summary); Cities: Skylines II photo mode Environment tab (summary) https://www.paradoxinteractive.com/games/cities-skylines-ii/features/cinematic-camera-photo-mode | Cause and effect are one gesture |
+| Presets that stay editable | Flight Simulator weather presets (summary) | One click gets a good state; tweak after |
+| Pause, 1x, 3x, 8x on Space and 1-3 | The Sims, Cities: Skylines (memory) | Same muscle memory in every sim |
+| Click to add, right-click to remove, always undoable | Townscaper https://oskarstalberg.com/Townscaper/ (URL responds; behaviour from memory) | No mode dialogs; mistakes are free |
+| Pick a tool, ghost preview follows cursor, green or red, click to place, Esc cancels | The Sims build mode, city builders (memory) | You see the result before committing |
+| Drag the thing itself (start pin, goal pin, car, person) | map route pins (memory) | No coordinate fields |
+| Follow, first-person, orbit, top with a short eased transition | any driving game (memory); https://github.com/swift502/Sketchbook (third-person camera, README) | You never lose your bearings |
+| Photo mode: hide UI, free camera, time and weather, save PNG | Cities: Skylines II (summary) | Lets people show the result |
+| Scenario = a named task with a start state and a score | A/B Street tutorial and challenge modes https://a-b-street.github.io/docs/software/abstreet.html (opened) | Gives a reason to change things |
+| Game-style input layer shared by keys, pad, touch | https://github.com/brunosimon/folio-2025 `sources/Game/Inputs/` (MIT; opened one file) | One action list, many devices |
+
+Timing rule (opened): under about **0.1 s** feels instant; up to 1 s keeps the flow. https://www.nngroup.com/articles/response-times-3-important-limits/ . Sliders are poor for exact values (https://www.nngroup.com/articles/gui-slider-controls/ ), so show the number with its unit and allow typing. Keep advanced features behind one clearly labelled step (https://www.nngroup.com/articles/progressive-disclosure/ ).
+
+### Libraries (version, date and licence from npm; file size = main minified file on jsDelivr, not gzipped)
+
+| Library | Use | Licence | Size | Latest | Pick |
+|---|---|---|---|---|---|
+| camera-controls https://github.com/yomotsu/camera-controls | smooth orbit, follow, fly-to (`setLookAt` with transition) | MIT | 63 kB | 3.1.2, 2025-11 (pushed 2026-10) | **yes** |
+| three `TransformControls` https://threejs.org/examples/misc_controls_transform.html | fine move and rotate of a placed item | MIT | in three | 0.188 | only when an item is selected in advanced |
+| lil-gui https://github.com/georgealways/lil-gui | advanced panel | MIT | 30 kB | 0.21.0, 2025-10 | **yes** |
+| Tweakpane https://github.com/cocopon/tweakpane | nicer advanced panel | MIT | 152 kB | 4.0.5, 2024-11 | alternative |
+| leva | React panel | MIT | - | 0.10.1 | no (needs React) |
+| nipplejs https://github.com/yoannmoinet/nipplejs | phone joystick | MIT | 21 kB | 1.0.4, 2026-05 | yes, for manual drive |
+| Gamepad API | gamepad | browser built-in | 0 | - | yes, no library |
+| tinykeys https://github.com/jamiebuilds/tinykeys | hotkeys | MIT | 6 kB | 4.0.1, 2026-09 | optional |
+| lz-string | shrink the scenario into the URL | MIT | 5 kB | 1.5.0, 2023 | only if the link gets long |
+| driver.js https://github.com/kamranahmedse/driver.js | first-visit tour | MIT | 47 kB | 1.14.0, 2026-11 | later |
+| shepherd.js | tour | **AGPL-3.0** | - | - | **avoid** |
+
+Demos to study: Streets GL (MIT, time of day, https://streets.gl ); SimCity clone (MIT, place and bulldoze, https://dgreenheck.github.io/simcity-threejs-clone/ ); Sketchbook (MIT, archived, character and vehicle cameras).
+
+### What makes a simulator feel bad
+A wall of sliders; a change that needs a reload or freezes the page; no undo or reset; numbers without units ("snow 0.3"); controls that move the camera by accident while dragging a slider; hidden hotkeys; settings that silently override each other (Flight Simulator's live weather turning into historic weather, forum report, summary); a camera that goes under ground or through walls. These are design judgement unless marked.
+
+### Recommended design for our page
+
+**Layout.** Full-screen 3D. Top-left: scenario menu and Share. Top-right: camera switch, Photo, `?`. Bottom centre: one slim bar (the toy box). Bottom-right: mini-map (top-down, robot, route, start and goal; click to jump). Bottom-left: placement tools. Advanced panel slides from the right, closed by default.
+
+**Always visible (7):**
+1. Time of day: a long scrub bar tinted by sky colour, with sunrise and sunset marks and "14:30".
+2. Season: Summer | Winter.
+3. Weather: Clear | Overcast | Rain | Snow, as icons.
+4. Snow depth "5 cm" (only in winter).
+5. Pause and speed: 1x, 3x, 8x.
+6. Camera: Orbit | Follow | Robot eye | Top.
+7. Deliver: set start, set goal (drag pins), Go. Next to it: Undo and Reset.
+
+**Placement tools:** obstacle, person, parked car, eraser. Ghost preview; R rotates; drag to move; Del removes; Esc leaves the tool.
+
+**Advanced:** salted share (%), number of people and cars, robot speed, size and grade limit, friction overrides, overlays (slope, curbs, ramps, snow friction, photo vs invented walls), graphics quality, seed.
+
+**Presets:** "Summer noon", "Winter morning, 5 cm", "Salted sidewalks", "Rush hour", "Night delivery". A preset writes the same state object, so everything stays editable.
+
+**Hotkeys** (legend on `?`): Space pause; 1 2 3 speed; C cycle camera; F follow robot; T top; P photo; H hide UI; B obstacle; N person; V car; X erase; R rotate (Shift+R reset view); Ctrl/Cmd+Z undo, Shift+Ctrl/Cmd+Z redo; [ and ] time -/+ 30 min; WASD or arrows drive; Enter go.
+
+**Mechanics:**
+- One action list drives keys, buttons, pad and touch.
+- Undo = a stack of snapshots of the state object; one entry per gesture (on slider release, not every tick).
+- Share = state (and placed items) in the URL hash, with a version number; no server.
+- While scrubbing, update only cheap things (sun, sky, light colour, shader uniforms) every frame; re-bake or rebuild snow and crowds on release. This also applies to the baked lighting of section 3: keep sun and shadows live, bake only ambient occlusion, or cross-fade a few bakes.
+- Sliders and mini-map must stop pointer events reaching the camera.
+- Phone: bar scrolls sideways, one finger orbit, two fingers pan/zoom, long-press to place, joystick only in manual drive.
+- Gamepad: left stick drive, right stick camera, A go/place, B cancel, Start pause, bumpers change camera, triggers scrub time.
+
+**Libraries:** camera-controls, lil-gui, nipplejs, Gamepad API, own HTML/CSS for the bar, own undo and URL code.
