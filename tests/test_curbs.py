@@ -22,7 +22,20 @@ def block(height=0.15, grade=0.0, edge=3.8, seed=0, noise=0.025, side=None, leng
     y = 70 - grade * z - 0.02 * np.minimum(d, edge) + 0.02 * np.maximum(d - edge, 0)
     y += height * ndtr((d - edge) / BLUR) * (1 if side is None else np.sign(x) == side)
     y += r.normal(0, noise, n)
-    return np.column_stack([x, z, y, np.full(n, 2), np.ones(n)])
+    ground = np.column_stack([x, z, y, np.full(n, 2), np.ones(n)])
+    # Class 1: shrubs, car sides and branches, low enough to ruin every fit that uses them.
+    other = ground[r.random(n) < 0.6] + [0, 0, 0, -1, 0]
+    other[:, 2] += np.where(np.abs(other[:, 0]) < edge, 1, 0.3) * r.uniform(0.1, 1.0, len(other))
+    return np.vstack([ground, other])
+
+
+def add_cars(p, share, seed=0):
+    """Parked cars over a share of the kerbside strip: the ground there reads 0.05 to 0.6 m high."""
+    r = np.random.default_rng(seed)
+    car = (np.mod(p[:, 1], 12) < 12 * share) & (np.abs(np.abs(p[:, 0]) - 2.6) < 0.9) & (p[:, 3] == 2)
+    hit = car & (r.random(len(p)) < 0.6)
+    p[hit, 2] += r.uniform(0.05, 0.6, hit.sum())
+    return p
 
 
 def right(found):
@@ -52,9 +65,12 @@ def test_recovers_curb_on_hill(seed):
     assert c.source == "measured" and abs(c.height - 0.15) < 0.03
 
 
+# Half the city width is 3.81 m, so an edge placed there fails for both.
 @pytest.mark.parametrize("seed", SEEDS)
-def test_position(seed):
-    assert abs(offset(one_curb(edge=3.8, seed=seed)) - 3.8) < 0.3
+@pytest.mark.parametrize("true", [3.0, 5.0])
+def test_position(seed, true):
+    c = one_curb(edge=true, seed=seed)
+    assert c.source == "measured" and abs(offset(c) - true) < 0.3
 
 
 @pytest.mark.parametrize("seed", SEEDS)
@@ -82,11 +98,67 @@ def test_bent_street():
     assert c.source == "measured" and abs(c.height - 0.15) < 0.03
 
 
-def test_parked_cars_do_not_lift_the_road():
+@pytest.mark.parametrize("seed", SEEDS)
+@pytest.mark.parametrize("share", [0.2, 0.4])
+def test_parked_cars_do_not_lift_the_road(share, seed):
+    c = right(curbs.find([street()], add_cars(block(seed=seed), share, seed)))
+    assert c.source == "measured" and abs(c.height - 0.15) < 0.03
+
+
+def shaped(slope_inside, slope_outside, step=0.0, seed=0):
+    """Ground with its own slopes on either side of 3.8 m and perhaps a step there."""
+    p = block(height=0, seed=seed)
+    p = p[p[:, 3] == 2]
+    d = np.abs(p[:, 0])
+    p[:, 2] = 70 + slope_inside * np.minimum(d, 3.8) + slope_outside * np.maximum(d - 3.8, 0) + step * (d > 3.8)
+    p[:, 2] += np.random.default_rng(seed).normal(0, 0.025, len(p))
+    return p
+
+
+@pytest.mark.parametrize("seed", SEEDS)
+@pytest.mark.parametrize("inside, outside", [(-0.02, 0.3), (-0.02, 0.6), (0.1, 0.4), (-0.05, -0.3), (-0.08, -0.08)])
+def test_banks_and_falling_ground_are_not_curbs(inside, outside, seed):
+    assert right(curbs.find([street()], shaped(inside, outside, seed=seed))).source == "estimated"
+
+
+def test_a_bump_on_a_slope_down_is_not_a_curb():
+    # Falls steeply, flattens for a moment, falls on: two lines meet at different heights, nothing rises.
+    p = shaped(0, 0)
+    d = np.abs(p[:, 0])
+    p[:, 2] += np.interp(d, [0, 2, 3.3, 4.3, 9], [0, 0, -0.35, -0.38, -1.8])
+    assert right(curbs.find([street()], p)).source == "estimated"
+
+
+def test_edge_outside_the_search_range_is_not_measured():
+    for true in (1.4, 6.3):  # 2.4 and 2.5 m from half the city width
+        c = one_curb(edge=true)
+        assert c.source == "estimated"
+        assert abs(offset(c) - 25 * 0.3048 / 2) < 0.01
+
+
+def test_coverage():
+    assert one_curb().coverage > 0.95
     p = block()
-    car = (np.abs(p[:, 0] - 2.6) < 0.9) & (np.mod(p[:, 1], 24) < 4.5)
-    p[car, 2] += 0.6
-    assert abs(right(curbs.find([street()], p)).height - 0.15) < 0.05
+    c = right(curbs.find([street()], p[p[:, 1] > -45]))  # half the street seen: 33 of 66 m
+    assert c.coverage == pytest.approx(0.5, abs=0.06)
+    c = right(curbs.find([street()], p[p[:, 1] > -36]))
+    assert c.coverage < 0.5 and c.source == "estimated" and "coverage" in c.why
+    assert c.height == pytest.approx(0.15, abs=0.05)
+    walk = (p[:, 0] > 3.8) & (p[:, 1] < -30)  # street seen whole, ground behind the curb mostly hidden
+    c = right(curbs.find([street()], p[~walk]))
+    assert c.coverage < 0.5 and c.source == "estimated"
+
+
+def test_weak_low_curb_keeps_its_own_height():
+    # Measured neighbours make the usual height 0.2 m, which a robot could not climb.
+    streets = [street(line=((50 * i, 0), (50 * i, -LENGTH)), key=i) for i in range(4)]
+    tall = [block(height=0.2, seed=i) + [50 * i, 0, 0, 0, 0] for i in range(3)]
+    weak = []
+    for seed in range(8):
+        low = block(height=0.05, seed=seed) + [150, 0, 0, 0, 0]
+        weak += [c for c in curbs.find(streets, np.vstack([*tall, low]))
+                 if c.street_id == 3 and c.why == "no clear step"]
+    assert weak and max(c.height for c in weak) < 0.08
 
 
 def test_half_gap_sees_a_curb_that_changes():
@@ -117,10 +189,45 @@ def test_curb_stops_at_the_crossing_street():
     assert max(z for _, z in c.line.coords) == pytest.approx(-20 * 0.3048, abs=0.1)
 
 
+@pytest.fixture(scope="module")
+def real():
+    streets, points = fetch.layer("streets"), fetch.lidar()
+    return streets, points, curbs.find(streets, points)
+
+
 @pytest.mark.network
-def test_real_block():
-    found = curbs.find(fetch.layer("streets"), fetch.lidar())
+def test_real_block(real):
+    streets, points, found = real
     assert len({(c.street_id, c.side) for c in found}) == len(found) == 28
+    width = {f["attributes"]["COMPKEY"]: f["attributes"]["SURFACEWIDTH"] for f in streets}
+    measured = [c for c in found if c.source == "measured"]
+    assert len(measured) >= 7  # a quarter: far below any goal, but not nothing
     for c in found:
-        assert c.source in ("measured", "estimated") and c.line.length > 10
-        assert 0.03 <= c.height <= 0.30
+        assert 0.03 <= c.height <= 0.30 and c.line.length > 10
+        assert (c.source == "measured") == (not c.why)
+    for c in measured:
+        assert c.coverage >= 0.5
+    # Found edges are not simply half the city width.
+    line = {f["attributes"]["COMPKEY"]: f["geometry"] for f in streets}
+    away = [abs(c.line.interpolate(0.5, True).distance(line[c.street_id]) - width[c.street_id] * 0.1524)
+            for c in measured if width[c.street_id]]
+    assert np.median(away) > 0.05
+
+
+@pytest.mark.network
+def test_real_streets_are_seen_whole(real):
+    streets, points, _ = real
+    x0, z0, x1, z1 = *points[:, :2].min(0), *points[:, :2].max(0)
+    for f in streets:
+        a, b, c, d = f["geometry"].bounds
+        assert x0 < a - 8 and z0 < b - 8 and x1 > c + 8 and z1 > d + 8
+
+
+@pytest.mark.network
+def test_only_ground_points_count(real):
+    streets, points, found = real
+    assert found == curbs.find(streets, points[points[:, 3] == 2])
+
+
+def test_no_points_measures_nothing():
+    assert {c.source for c in curbs.find([street()], np.zeros((0, 5)))} == {"estimated"}

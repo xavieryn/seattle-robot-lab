@@ -48,6 +48,7 @@ LAYERS = {
 }
 PAGE = 2000
 MARGIN = 20  # metres kept around the block
+LIDAR_MARGIN = 100  # wider, so that every street touching the block is seen from end to end
 NOISE = (7, 18)
 TEMPORARY = (408, 429)  # retried, like every 5xx
 MAX_SHIFT = 0.25  # metres between LiDAR roofs and building outlines
@@ -58,13 +59,14 @@ _sources_lock = threading.Lock()
 _locks = {name: threading.Lock() for name in (*LAYERS, "lidar")}  # one download of each at a time
 
 
-def _block_box():
-    x0, z0, x1, z1 = np.add(frame.BLOCK, (-MARGIN, -MARGIN, MARGIN, MARGIN))
+def _block_box(margin):
+    x0, z0, x1, z1 = np.add(frame.BLOCK, (-margin, -margin, margin, margin))
     lon, lat = frame.to_lonlat([x0, x0, x1, x1], [z0, z1, z0, z1])
     return tuple(float(v) for v in (min(lon), min(lat), max(lon), max(lat)))
 
 
-BOX = _block_box()
+BOX = _block_box(MARGIN)
+LIDAR_BOX = _block_box(LIDAR_MARGIN)
 
 
 class _Temporary(Exception):
@@ -238,7 +240,7 @@ def _download_lidar(cache, box, key):
     _record(cache, "lidar", url=LIDAR + "ept.json", count=len(points), nodes=sorted(nodes))
 
 
-def lidar(cache=RAW, box=BOX):
+def lidar(cache=RAW, box=LIDAR_BOX):
     """Points in the box, one row each: x, z, elevation (m), class, return number.
 
     Without withheld points and noise. Raises if roofs do not line up with the building outlines.
@@ -324,7 +326,8 @@ def roof_shift(points, buildings):
 
 def _check_alignment(cache, box, points, lidar_key):
     """Record the shift for this LiDAR in sources.json; raise if it is too large or cannot be judged."""
-    buildings = layer("buildings", cache, box)
+    # The layers have their own, smaller default box; asking for another would replace their cache.
+    buildings = layer("buildings", cache, BOX if tuple(box) == LIDAR_BOX else box)
     key = _fingerprint(lidar_key, MIN_WALLS, [b["geometry"].wkb_hex for b in buildings],
                        _roof_points, wall_offsets, fit_shift, _check_alignment)
     found = _sources(cache).get("lidar_alignment", {})

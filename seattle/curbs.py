@@ -17,6 +17,9 @@ SEARCH = 2  # metres either way from half the street width
 INSIDE, OUTSIDE, MIXED = 2.5, 2.0, 0.5  # fit window; points closer than MIXED straddle the step
 MIN_POINTS = 30
 LIMITS = 0.03, 0.30
+PIECE = 3  # metres along the street; a piece counts as seen with 3 points on each side of the edge
+MIN_COVERAGE = 0.5
+MAX_ERROR = 0.05  # the project's curb height target; a fit this far above the raw points is not usable
 BLURS = 0.05, 0.13, 0.2, 0.3, 0.4, 0.5  # metres, sigma of the step's smear; 0.13 is the laser spot
 
 
@@ -28,6 +31,7 @@ class Curb:
     height: float
     source: str  # measured or estimated
     half_gap: float | None  # height difference between the two halves of the block
+    coverage: float = 0.0  # share of the street, without its corners, with points on both sides of the edge
     why: str = ""  # reason for an estimate
 
 
@@ -51,6 +55,22 @@ def _robust(a, z):
     return fit, np.minimum(np.abs(z - a @ fit), 0.15).mean()
 
 
+def _bare(a, z):
+    """Fit to the ground alone: shrubs, cars and walls only ever stand above it.
+
+    The scatter is judged from the points below the fit, then points over three times that above it go.
+    """
+    keep = np.ones(len(z), bool)
+    for _ in range(10):
+        fit = _robust(a[keep], z[keep])[0]
+        r = z - a @ fit
+        now = r < 3 * 1.4826 * np.median(-r[r < 0]) if (r < 0).any() else keep
+        if now.sum() < 2 * a.shape[1] or (now == keep).all():
+            break
+        keep = now
+    return fit
+
+
 def _step_model(t, blur):
     """Columns: road height and slope, sidewalk height and slope; t is the distance past the edge."""
     up = ndtr(t / blur)
@@ -58,21 +78,29 @@ def _step_model(t, blur):
 
 
 def edge(d, z, middle):
-    """Steepest rise in the median profile near the middle, then the best blurred step around it."""
-    centres = np.arange(middle - SEARCH - 0.25, middle + SEARCH + 0.26, 0.25)
+    """Steepest rise in the median profile near the middle, then the best blurred step around it.
+
+    Returns position, blur and whether the position is free, not pressed against the end of the search range.
+    """
+    low, high = middle - SEARCH, middle + SEARCH
+    centres = np.arange(low - 0.25, high + 0.26, 0.25)
     profile = np.array([np.median(z[m]) if (m := np.abs(d - c) < 0.125).sum() >= 3 else np.nan for c in centres])
     rise = profile[2:] - profile[:-2]
     if np.isnan(rise).all():
         return None
     rough = centres[1:-1][np.nanargmax(rise)]
-    best = None
-    m = (d > rough - INSIDE) & (d < rough + OUTSIDE)
-    for e in np.arange(rough - 0.5, rough + 0.51, 0.05):
-        for blur in BLURS:
-            fit, cost = _robust(_step_model(d[m] - e, blur), z[m])
-            if best is None or cost < best[0]:
-                best = cost, e, blur, fit[2] - fit[0]
-    return best[1:]
+    for _ in range(9):  # the fine search follows the edge, inside the range
+        m = (d > rough - INSIDE) & (d < rough + OUTSIDE)
+        if m.sum() < MIN_POINTS:
+            return None
+        tried = np.arange(max(rough - 0.5, low), min(rough + 0.5, high) + 0.01, 0.05)
+        _, e, blur = min((_robust(_step_model(d[m] - e, blur), z[m])[1], e, blur) for e in tried for blur in BLURS)
+        if tried[0] + 0.01 < e < tried[-1] - 0.01:
+            return e, blur, True
+        if min(e - low, high - e) < 0.03:
+            return e, blur, False
+        rough = e
+    return e, blur, False
 
 
 def is_step(d, z, e, blur):
@@ -87,41 +115,85 @@ def is_step(d, z, e, blur):
     return len(d) * np.log(bend / misfit(_step_model(d, blur))) > 2 * np.log(len(d))
 
 
+def _beside(d, e):
+    """Points clear of the step, on the road and on the sidewalk side."""
+    return (d > e - INSIDE) & (d < e - MIXED), (d > e + MIXED) & (d < e + OUTSIDE)
+
+
 def gap(d, z, e):
-    """Sidewalk line minus road line at the edge, from points clear of it. None with too few points."""
-    sides = [(d > e - INSIDE) & (d < e - MIXED), (d > e + MIXED) & (d < e + OUTSIDE)]
+    """Sidewalk line minus road line at the edge, from points clear of it, and both slopes.
+
+    None with too few points.
+    """
+    sides = _beside(d, e)
     if min(m.sum() for m in sides) < MIN_POINTS:
         return None
-    road, walk = (_robust(np.column_stack([np.ones(m.sum()), d[m] - e]), z[m])[0][0] for m in sides)
-    return walk - road
+    road, walk = (_bare(np.column_stack([np.ones(m.sum()), d[m] - e]), z[m]) for m in sides)
+    return float(walk[0] - road[0]), float(road[1]), float(walk[1])
+
+
+def seen_step(d, z, e, slopes):
+    """How far the raw points go up from 0.5 m before to 0.5 m past the edge, less what the slopes explain.
+
+    Two lines drawn through a bank or through falling ground can meet at different heights where
+    nothing steps up. The rise itself is the upper limit, so that falling ground never counts.
+    """
+    before, after = (z[np.abs(d - e - c) < 0.25] for c in (-0.5, 0.5))
+    if min(len(before), len(after)) < 5:
+        return -np.inf
+    rise = np.median(after) - np.median(before)
+    return float(min(rise, rise - 0.5 * sum(slopes)))
+
+
+def _coverage(s, d, e, start, end):
+    """Share of the pieces between start and end with points on both sides of the edge."""
+    cuts = np.linspace(start, end, max(round((end - start) / PIECE), 1) + 1)
+    road, walk = (np.histogram(s[m], cuts)[0] >= 3 for m in _beside(d, e))
+    return float((road & walk).mean())
 
 
 def _measure(line, middle, side, points):
-    """(edge, height, half gap, "") for one block side, or a reason why not in the last place."""
+    """dict(e, height, half_gap, coverage, why). height is None when there is no usable fit."""
+    nothing = dict(e=None, height=None, half_gap=None, coverage=0.0)
+    start, end = CORNER, line.length - CORNER
     s, d = along_across(line, points[:, :2])
-    m = (s > CORNER) & (s < line.length - CORNER) & (np.abs(d) < middle + SEARCH + OUTSIDE + 1)
+    m = (s > start) & (s < end) & (np.abs(d) < middle + SEARCH + OUTSIDE + 1)
     s, d, z = s[m], d[m], points[m, 2]
     road = np.abs(d) < 2.5
     if road.sum() < MIN_POINTS or np.ptp(s[road]) < 10:
-        return None, None, None, "few road points"
+        return nothing | dict(why="few road points")
     mid, reach = s[road].mean(), np.ptp(s[road]) / 2
-    grade = np.polyfit((s[road] - mid) / reach, z[road], 3)
+    grade = _bare(np.vander((s[road] - mid) / reach, 4), z[road])
     m = (side * d > 0) & (s >= s[road].min()) & (s <= s[road].max())
     s, d, z = s[m], side * d[m], (z - np.polyval(grade, (s - mid) / reach))[m]
     found = edge(d, z, middle)
     if found is None:
-        return None, None, None, "no profile near the expected curb"
-    e = found[0]
-    height = gap(d, z, e)
-    if height is None:
-        return e, None, None, "few points beside the curb"
+        return nothing | dict(why="no profile near the expected curb")
+    e, blur, free = found
+    nothing["coverage"] = coverage = _coverage(s, d, e, start, end)
+    fitted = gap(d, z, e)
+    if fitted is None:
+        return nothing | dict(why="few points beside the curb")
+    height = fitted[0]
+    if not free:
+        return nothing | dict(why="edge at the end of the search range")
     if not LIMITS[0] <= height <= LIMITS[1]:
-        return e, height, None, f"height {height:.2f} m outside limits"
-    if not is_step(d, z, e, found[1]):
-        return e, height, None, "no clear step"
-    first = s < (s.min() + s.max()) / 2
-    halves = [gap(d[h], z[h], e) for h in (first, ~first)]
-    return e, height, None if None in halves else float(abs(halves[0] - halves[1])), ""
+        return nothing | dict(why=f"height {height:.2f} m outside limits")
+    # By halves where possible: a curb that really changes along the block is no contradiction.
+    first = s < (start + end) / 2
+    halves = [(h, gap(d[h], z[h], e)) for h in (first, ~first)]
+    if any(g is None for _, g in halves):
+        halves = [(np.ones(len(d), bool), fitted)]
+    steps = [seen_step(d[h], z[h], e, g[1:]) for h, g in halves]
+    seen = float(np.mean(steps))
+    if np.mean([g[0] for _, g in halves]) - seen > MAX_ERROR:
+        return nothing | dict(why=f"fit says {height:.2f} m, points at the edge step up {seen:.2f} m")
+    fit = dict(e=e, height=height, half_gap=None, coverage=coverage)
+    if seen < LIMITS[0] or not is_step(d, z, e, blur):
+        return fit | dict(why="no clear step")
+    if coverage < MIN_COVERAGE:
+        return fit | dict(why=f"coverage {coverage:.2f}")
+    return fit | dict(half_gap=abs(halves[0][1][0] - halves[1][1][0]) if len(halves) == 2 else None, why="")
 
 
 def _curb_line(line, offset, others):
@@ -132,6 +204,8 @@ def _curb_line(line, offset, others):
 
 
 def find(streets, points):
+    """Both curbs of every street. A usable fit with weak evidence keeps its own height, marked estimated;
+    without a usable fit the height is the median of the measured curbs."""
     ground = points[points[:, 3] == 2]
     widths = [f["attributes"]["SURFACEWIDTH"] or 0 for f in streets]
     known = [w for w in widths if w > 0]
@@ -142,14 +216,17 @@ def find(streets, points):
         line = f["geometry"]
         others = shapely.union_all([g["geometry"].buffer(h, cap_style="flat")
                                     for j, (g, h) in enumerate(zip(streets, half)) if j != i])
+        x0, z0, x1, z1 = line.buffer(20).bounds
+        x, z = ground[:, 0], ground[:, 1]
+        near = ground[(x > x0) & (x < x1) & (z > z0) & (z < z1)]
         for side in (-1, 1):
-            e, height, half_gap, why = _measure(line, half[i], side, ground)
-            source = "estimated" if why else "measured"
-            place = _curb_line(line, side * (half[i] if why else e), others)
-            found.append(Curb(f["attributes"]["COMPKEY"], side, place, height, source, half_gap, why))
+            m = _measure(line, half[i], side, near)
+            place = _curb_line(line, side * (m["e"] or half[i]), others)
+            found.append(Curb(f["attributes"]["COMPKEY"], side, place, m["height"],
+                              "estimated" if m["why"] else "measured", m["half_gap"], m["coverage"], m["why"]))
     measured = [c.height for c in found if c.source == "measured"]
     usual = float(np.median(measured)) if len(measured) >= 3 else DEFAULT_HEIGHT
-    return [replace(c, height=usual) if c.source == "estimated" else replace(c, height=float(c.height)) for c in found]
+    return [replace(c, height=usual) if c.height is None else c for c in found]
 
 
 def main():
@@ -160,14 +237,15 @@ def main():
     out.parent.mkdir(exist_ok=True)
     with out.open("w", newline="") as f:
         w = csv.writer(f)
-        w.writerow(["street_id", "street", "side", "height_m", "source", "half_gap_m", "why", "line_wkt"])
+        w.writerow(["street_id", "street", "side", "height_m", "source", "half_gap_m", "coverage", "why", "line_wkt"])
         for c in found:
             w.writerow([c.street_id, names[c.street_id], c.side, f"{c.height:.3f}", c.source,
-                        "" if c.half_gap is None else f"{c.half_gap:.3f}", c.why, c.line.wkt])
+                        "" if c.half_gap is None else f"{c.half_gap:.3f}", f"{c.coverage:.2f}", c.why, c.line.wkt])
     measured = [c for c in found if c.source == "measured"]
     steady = [c for c in measured if c.half_gap is not None and c.half_gap <= 0.05]
     print(f"measured {len(measured)} of {len(found)}; halves agree within 0.05 m: {len(steady)} of {len(measured)}; "
-          f"median height {np.median([c.height for c in measured]):.3f} m; {out}")
+          f"median height {np.median([c.height for c in measured]):.3f} m; {out}\n"
+          "Agreement between halves shows the method repeats itself, not that the height is right.")
 
 
 if __name__ == "__main__":

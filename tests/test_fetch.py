@@ -159,7 +159,7 @@ def test_changed_layer_code_refreshes_the_cache(tmp_path, server, monkeypatch):
 @pytest.fixture
 def fake_lidar(monkeypatch):
     """One small LiDAR file: 6 points in the box, of which 1 withheld, 1 class 7 and 1 class 18."""
-    west, south, east, north = fetch._box_3857(fetch.BOX)
+    west, south, east, north = fetch._box_3857(fetch.LIDAR_BOX)
     las = laspy.LasData(laspy.LasHeader(point_format=1, version="1.2"))
     las.header.scales, las.header.offsets = [0.01] * 3, [west, south, 0]
     las.x, las.y = np.linspace(west + 1, east - 1, 6), np.linspace(south + 1, north - 1, 6)
@@ -268,8 +268,8 @@ def points():
 def test_lidar_covers_block_and_margin(points):
     assert points.ndim == 2 and points.shape[1] == 5
     x0, z0, x1, z1 = frame.BLOCK
-    assert np.allclose(points[:, :2].min(0), [x0 - 20, z0 - 20], atol=0.5)
-    assert np.allclose(points[:, :2].max(0), [x1 + 20, z1 + 20], atol=0.5)
+    assert np.allclose(points[:, :2].min(0), [x0 - 100, z0 - 100], atol=0.5)
+    assert np.allclose(points[:, :2].max(0), [x1 + 100, z1 + 100], atol=0.5)
 
 
 REFERENCE = json.loads((Path(__file__).parent / "fixtures" / "lidar_reference.json").read_text())
@@ -288,6 +288,7 @@ def check_against_usgs(points):
     assert abs(np.median(gaps)) < 0.1 and np.percentile(np.abs(gaps), 90) < 0.5
     # Counts: exact, in 10 x 10 parts of the box, per return number.
     want = np.array(REFERENCE["counts"]["by_row_column_return"])
+    assert points[:, 4].max() < want.shape[2]
     west, south, east, north = REFERENCE["box"]
     lon, lat = frame.to_lonlat(points[:, 0], points[:, 1])
     m = (lon >= west) & (lon < east) & (lat >= south) & (lat < north)

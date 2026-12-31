@@ -22,7 +22,7 @@ import pyproj
 
 EPT = "https://s3-us-west-2.amazonaws.com/usgs-lidar-public/WA_KingCo_1_2021/"
 EPQS = "https://epqs.nationalmap.gov/v1/json?x={}&y={}&wkid=4326&units=Meters&includeDate=true"
-BOX = (-122.3558, 47.6267, -122.3532, 47.6283)  # just inside the block and its margin
+BOX = (-122.3568, 47.6259, -122.3522, 47.6290)  # just inside the block and its margin
 CELLS = 10  # the box is counted in CELLS x CELLS parts
 context = ssl.create_default_context(cafile=certifi.where())
 
