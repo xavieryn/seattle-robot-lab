@@ -77,6 +77,13 @@ def test_position(seed, true):
 def test_no_step_is_estimated(seed):
     c = one_curb(height=0, seed=seed)
     assert c.source == "estimated" and c.half_gap is None and c.why
+    assert 0 <= c.height < 0.05  # its own height, not a guess of 0.15 m
+
+
+def test_fit_below_the_limit_keeps_its_height_but_never_below_zero():
+    for step, low, high in ((0.015, 0, 0.03), (-0.06, 0, 0)):
+        c = right(curbs.find([street()], shaped(-0.02, 0.02, step)))
+        assert c.source == "estimated" and low <= c.height <= high
 
 
 def test_side_1_is_right_of_the_line():
@@ -203,13 +210,13 @@ def test_real_block(real):
     measured = [c for c in found if c.source == "measured"]
     assert len(measured) >= 7  # a quarter: far below any goal, but not nothing
     for c in found:
-        assert 0.03 <= c.height <= 0.30 and c.line.length > 10
+        assert 0 <= c.height <= 0.30 and c.line.length > 10
         assert (c.source == "measured") == (not c.why)
     for c in measured:
         assert c.coverage >= 0.5
     # Found edges are not simply half the city width.
     line = {f["attributes"]["COMPKEY"]: f["geometry"] for f in streets}
-    away = [abs(c.line.interpolate(0.5, True).distance(line[c.street_id]) - width[c.street_id] * 0.1524)
+    away = [abs(c.line.interpolate(0.5, normalized=True).distance(line[c.street_id]) - width[c.street_id] * 0.1524)
             for c in measured if width[c.street_id]]
     assert np.median(away) > 0.05
 

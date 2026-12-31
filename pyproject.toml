@@ -12,9 +12,13 @@ dependencies = [
 ]
 
 [dependency-groups]
-dev = ["pytest"]
+dev = [
+    "pytest",
+    "pytest-xdist>=3.9.0",
+]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+addopts = "-n auto --dist loadgroup"
 pythonpath = ["."]
 markers = ["network: may download real data (offline: -m 'not network')"]

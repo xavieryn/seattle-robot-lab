@@ -177,7 +177,7 @@ def _measure(line, middle, side, points):
     height = fitted[0]
     if not free:
         return nothing | dict(why="edge at the end of the search range")
-    if not LIMITS[0] <= height <= LIMITS[1]:
+    if height > LIMITS[1]:
         return nothing | dict(why=f"height {height:.2f} m outside limits")
     # By halves where possible: a curb that really changes along the block is no contradiction.
     first = s < (start + end) / 2
@@ -189,6 +189,8 @@ def _measure(line, middle, side, points):
     if np.mean([g[0] for _, g in halves]) - seen > MAX_ERROR:
         return nothing | dict(why=f"fit says {height:.2f} m, points at the edge step up {seen:.2f} m")
     fit = dict(e=e, height=height, half_gap=None, coverage=coverage)
+    if height < LIMITS[0]:  # a guess here would invent a barrier
+        return fit | dict(height=max(height, 0.0), why=f"height {height:.2f} m below {LIMITS[0]} m")
     if seen < LIMITS[0] or not is_step(d, z, e, blur):
         return fit | dict(why="no clear step")
     if coverage < MIN_COVERAGE:
