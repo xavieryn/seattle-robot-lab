@@ -5,7 +5,7 @@
 | Orchestrator | 1 | Plans, rules on disputes, reruns the tests itself, pushes | Docs |
 | Coder | 1 | All product code and its tests | Code |
 | Verifier | 1 per task | Checks against the plan, writes hidden checks | Hidden checks only |
-| Adversary | A new one every round, told nothing | Looks for whatever is wrong | Nothing |
+| [Adversary](../.claude/agents/adversary.md) | A new one after every task, told nothing | Looks for whatever is wrong. No task counts as done before its report is answered | Nothing |
 | Researcher | 1, always on | Real-world numbers with sources | `sources.md` |
 | Scout | 1, always on | Things to reuse, and what makes scenes look real | `visuals_and_reuse.md` |
 
