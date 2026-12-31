@@ -114,7 +114,7 @@ For the engine: extend Elm Street Lab's method (Python, numba, MuJoCo, three.js;
 
 Snow depth varies with slope and tree cover, and slides off steep roofs. The robot's sensors see the snow surface, not the curb under it. Wheels sink part of the way: fresh snow compresses under the robot, packed snow does not. The body sits only 6 cm above the ground, so snow that stays deeper than that stops it.
 
-The normal winter is 5 cm of snow. Some building fronts are cleared and the rest are not, so a robot meets both on one trip. Clearing goes by whole building front, since that is who shovels, with a fixed random seed. The share cleared comes from a source if one exists, otherwise it is labeled a guess and tested at a low and a high value. Ice appears only in patches.
+The normal winter is 2 cm of snow (changed by Xavier on 2026-12-31 from 5 cm; depth is a setting from 0 to 10 cm). About half the building fronts and half the roads are salted, which leaves them wet, and the rest are not, so a robot meets both on one trip. Clearing goes by whole building front, since that is who shovels, with a fixed random seed. The share cleared comes from a source if one exists, otherwise it is labeled a guess and tested at a low and a high value. Ice appears only in patches.
 
 One normal case per season is written down before any training and gives the headline. The low and high ends of each range are extra tests and never replace it. Each grip and depth value comes from a cited source and is given as a range. Results are reported across that range. If no source is found, the value is labeled a guess.
 

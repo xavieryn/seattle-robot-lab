@@ -1,6 +1,6 @@
 # Seattle Robot Lab
 
-A delivery-robot simulator on one real, hilly Seattle neighborhood, at real scale, in four seasons including 5 cm of snow.
+A delivery-robot simulator on one real, hilly Seattle neighborhood, at real scale, in summer and in winter with snow (2 cm by default, adjustable).
 
 **The question:** how much worse does a delivery robot do on the same errand when the season changes, and does practicing in snow fix it?
 
@@ -16,7 +16,7 @@ A delivery-robot simulator on one real, hilly Seattle neighborhood, at real scal
 The page in `web/` works without internet and without a build step:
 
 ```
-python3 -m http.server -d web
+- Winter is 2 cm of snow by default (a setting from 0 to 10 cm), with about half the sidewalks and roads salted. The salted share is a guess.
 ```
 
 Then open http://localhost:8000. Click two points to measure; "Not real here" lists what is estimated, missing or doubtful.
