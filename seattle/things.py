@@ -3,6 +3,7 @@
 Heights are above `base`, the lowest ground along a building's wall. Nothing here adds windows,
 doors or roof detail: a roof is what LiDAR shows in 1 m cells, summed up as flat or eave and ridge.
 """
+import datetime
 import json
 from collections import Counter
 from typing import NamedTuple
@@ -21,7 +22,10 @@ LOWEST_ROOF = 2.0
 ROOF_POINTS, ROOF_DENSITY = 30, 1.0  # at least this many, and per square metre
 FLAT = 8.0  # degrees; a 2 in 12 roof is 9.5
 ROOF_CELL, WALL_DROP = 1.0, 1.0  # metres
-SURVEY = 1622851200000  # 2021-06-05, the LiDAR's date, in the city's milliseconds
+LEVEL = 0.5  # metres between neighbours that still count as one open surface
+CROWN_LIMIT = 9.5  # metres from the trunk; a crown still going there has no measured width
+GAP, FEW = 2.0, 1 / 3  # a gap this tall with fewer returns above it than this share of those below ends a tree
+SECTORS = 8  # a crown covers a ring if returns lie in half of these
 SLENDER = 100  # a tree taller than this many trunk widths is really a neighbour's crown
 EVERGREEN_GENERA = {"Abies", "Arbutus", "Calocedrus", "Cedrus", "Chamaecyparis", "Cryptomeria", "Cupressus", "Ilex",
                     "Juniperus", "Picea", "Pinus", "Pseudotsuga", "Sequoia", "Sequoiadendron", "Taxus", "Thuja", "Tsuga"}
@@ -36,14 +40,15 @@ class Levels(NamedTuple):
     height: np.ndarray
     filled: np.ndarray  # True where no roof point fell in the cell: the nearest cell's height
     walls: np.ndarray  # x0, z0, x1, z1 of every cell side with a drop of over WALL_DROP
+    open: np.ndarray  # True for open ground: level with the ground outside and reached from it without a step
 
 
 class Building(NamedTuple):
     id: int
     outline: shapely.Geometry
     base: float  # elevation of the lowest ground along the wall
-    eave: float  # above base
-    ridge: float  # above base; equal to eave on a flat roof
+    eave: float  # above base; eave and ridge are for the record, `levels` is the roof to draw
+    ridge: float  # equal to eave on a flat roof
     roof: str  # flat or pitched
     source: str  # of the heights
     spread: float  # metres between low and high roof points: large on a flat roof means several levels
@@ -59,9 +64,10 @@ class Tree(NamedTuple):
     crown_m: float  # width
     genus: str
     evergreen: bool
-    source: str  # position, species and trunk: measured by the city, or estimated
-    height_from: str  # LiDAR, or an estimate: block fit or assumed
+    trunk_from: str  # city or estimated; position and species are the city's
+    height_from: str  # LiDAR, or an estimate: block fit, assumed, or (crown) at least what LiDAR saw
     crown_from: str
+    crown_note: str  # why LiDAR gave no width
     doubtful: bool  # the city's point is on our road, curb, ramp or sidewalk; it is not moved
     off_by: float  # metres from there to the nearest verge or yard
 
@@ -109,10 +115,12 @@ def _roof(points, outline):
     return float(eave), float(high), "pitched", float(high - low), points[flat]
 
 
-def _levels(outline, base, roof_points, all_points, usual):
-    """Cell heights from roof points; where there are none, from any smooth surface the laser saw there.
+def _levels(outline, base, roof_points, all_points, usual, outside=np.zeros((0, 5))):
+    """Cell heights: the median of the smooth surfaces the laser saw there, or else of the roof points.
 
-    The survey calls courtyards, decks and even low garage roofs ground, so both classes count.
+    The survey calls courtyards, decks and even low garage roofs ground, so both classes count. Which of
+    those are open ground is judged from the raw ground points `outside` the walls: the ground grid under
+    a building was made from the same courtyard points.
     """
     x0, z0, x1, z1 = outline.bounds
     nx, nz = (max(int(np.ceil((b - a) / ROOF_CELL - 1e-6)), 1) for a, b in ((x0, x1), (z0, z1)))
@@ -120,20 +128,35 @@ def _levels(outline, base, roof_points, all_points, usual):
     inside = shapely.contains_xy(outline, X, Z)
     if not inside.any():  # narrower than a cell
         inside[:] = True
-    height = np.full((nz, nx), np.nan)
-    for p in (roof_points, all_points[_smooth(all_points)[0]]) if roof_points is not None else ():
+    height, bare = np.full((nz, nx), np.nan), np.zeros((nz, nx), bool)
+    for p in (all_points[_smooth(all_points)[0]], roof_points) if roof_points is not None else ():
         i, j = (((p[:, k] - v) // ROOF_CELL).astype(int).clip(0, n - 1) for k, v, n in ((1, z0, nz), (0, x0, nx)))
         order = np.argsort(i * nx + j, kind="stable")
         cells, start = np.unique((i * nx + j)[order], return_index=True)
-        for c, ys in zip(cells, np.split(p[order, 2], start[1:])):
+        for c, q in zip(cells, np.split(p[order], start[1:])):
             if np.isnan(height.flat[c]):
-                height.flat[c] = max(np.median(ys) - base, 0.05)
+                height.flat[c] = max(np.median(q[:, 2]) - base, 0.05)
+                bare.flat[c] = (q[:, 3] == 2).mean() > 0.5
     empty = np.isnan(height)
     if empty.all():
         height[:] = usual
     elif empty.any():
         height = height[tuple(distance_transform_edt(empty, return_distances=False, return_indices=True))]
     height[~inside] = np.nan
+    bare &= inside
+    opened = np.zeros_like(bare)
+    if len(outside) and bare.any():
+        near = cKDTree(outside[:, :2])
+        for i, j in np.argwhere(bare & (distance_transform_edt(np.pad(inside, 1))[1:-1, 1:-1] <= 1)):
+            k = near.query_ball_point((X[i, j], Z[i, j]), 2)
+            opened[i, j] = bool(k) and abs(np.median(outside[k, 2]) - base - height[i, j]) <= LEVEL
+        todo = [tuple(c) for c in np.argwhere(opened)]
+        while todo:
+            i, j = todo.pop()
+            for a, b in ((i + 1, j), (i - 1, j), (i, j + 1), (i, j - 1)):
+                if 0 <= a < nz and 0 <= b < nx and bare[a, b] and not opened[a, b] and abs(height[a, b] - height[i, j]) <= LEVEL:
+                    opened[a, b] = True
+                    todo.append((a, b))
     walls = []
     for i, j in np.argwhere(np.abs(np.diff(height, axis=1)) > WALL_DROP):
         x = x0 + (j + 1) * ROOF_CELL
@@ -141,7 +164,7 @@ def _levels(outline, base, roof_points, all_points, usual):
     for i, j in np.argwhere(np.abs(np.diff(height, axis=0)) > WALL_DROP):
         z = z0 + (i + 1) * ROOF_CELL
         walls.append((x0 + j * ROOF_CELL, z, x0 + (j + 1) * ROOF_CELL, z))
-    return Levels(float(x0), float(z0), ROOF_CELL, height, empty & inside, np.array(walls).reshape(-1, 4))
+    return Levels(float(x0), float(z0), ROOF_CELL, height, empty & inside, np.array(walls).reshape(-1, 4), opened)
 
 
 def buildings(layer, points, g):
@@ -170,22 +193,54 @@ def buildings(layer, points, g):
         if roof and len(roof[4]) < ROOF_DENSITY * inner.area:
             roof = None
         seen = bare[bare_xy.query(inner, predicate="contains")]
-        found.append((f["attributes"]["OBJECTID"], outline, base, roof, np.vstack([p, seen])))
-    known = [(r[0] - base, r[1] - base) for _, _, base, r, _ in found if r]
+        found.append((f["attributes"]["OBJECTID"], outline, base, roof, np.vstack([p, seen]),
+                      bare[bare_xy.query(outline.buffer(3).difference(outline.buffer(0.3)), predicate="contains")]))
+    known = [(r[0] - base, r[1] - base) for _, _, base, r, *_ in found if r]
     usual = float(np.median([e for e, _ in known])) if known else 6.0
-    return [Building(i, o, base, r[0] - base, r[1] - base, r[2], "measured", r[3], _levels(o, base, r[4], q, usual)) if r
+    return [Building(i, o, base, r[0] - base, r[1] - base, r[2], "measured", r[3], _levels(o, base, r[4], q, usual, out)) if r
             else Building(i, o, base, usual, usual, "flat", "estimated", 0.0, _levels(o, base, None, q, usual))
-            for i, o, base, r, q in found]
+            for i, o, base, r, q, out in found]
 
 
 def is_evergreen(genus, name):
     return genus in EVERGREEN_GENERA or " ".join(name.split()[:2]) in EVERGREEN_SPECIES
 
 
-def _from_lidar(xz, trunk, tops, tree):
-    """Height and crown width from points around a trunk; None where another crown or nothing is there.
+def _top(heights):
+    """Height of a tree from the returns around its trunk: wires and branches far above it do not count."""
+    h = np.sort(heights)
+    for k in np.flatnonzero(np.diff(h) > GAP) + 1:
+        if len(h) - k < FEW * k:
+            h = h[:k]
+            break
+    return float(np.percentile(h, 98))
 
-    The width alone is None where the crown does not surround the city's point.
+
+def _crown(d, angle, y, height, reach):
+    """Crown radius, and why it is no measured edge: then the crown is at least this wide. Outward ring by ring, until the ring is mostly without returns of this height.
+
+    Returns near the ground say nothing: the laser sees the ground through a thin crown too.
+    """
+    sector = ((angle + np.pi) / (2 * np.pi) * SECTORS).astype(int) % SECTORS
+    own = (y > min(2.0, height / 2)) & (y <= height + 1)
+    radius = 0.0
+    for r in np.arange(0.5, CROWN_LIMIT + 0.1, 0.5):
+        ring = (d >= r - 0.5) & (d < r + 0.5)
+        mine, taller = (len(np.unique(sector[ring & k])) >= SECTORS / 2 for k in (own, y > height + 1))
+        if taller and (not mine or (ring & (y > height + 1)).sum() > (ring & own).sum()):
+            return radius, "runs into a neighbour's crown"
+        if not mine:
+            return radius, "" if radius else "no crown around the city's point"
+        if r > reach:
+            return radius, "runs into a neighbour's crown"
+        radius = float(r)
+    return 0.0, "still going at the search limit"
+
+
+def _from_lidar(xz, trunk, tops, tree, reach):
+    """Height, crown width, and why that is only the least it can be; None where another crown or nothing is there.
+
+    `reach` is half the way to the next listed tree.
     """
     if tree is None or not trunk:
         return None
@@ -193,18 +248,13 @@ def _from_lidar(xz, trunk, tops, tree):
     near = near[near[:, 2] > 1]
     if len(near) < 5:
         return None
-    height = float(np.percentile(near[:, 2], 98))
+    height = _top(near[:, 2])
     if height > SLENDER * trunk:
         return None
-    wide = tops[tree.query_ball_point(xz, 10.0)]
-    d = np.hypot(*(wide[:, :2] - xz).T)
-    radius = 0.0
-    for r in np.arange(0.5, 10, 0.5):  # outward until most of what the laser hits is no longer crown
-        ring = wide[(d >= r - 0.5) & (d < r + 0.5), 2]
-        if len(ring) >= 3 and (ring > 0.4 * height).mean() < 0.4:
-            break
-        radius = r
-    return height, 2 * float(radius) or None
+    wide = tops[tree.query_ball_point(xz, CROWN_LIMIT + 0.5)]
+    dx, dz = (wide[:, :2] - xz).T
+    radius, why = _crown(np.hypot(dx, dz), np.arctan2(dz, dx), wide[:, 2], height, reach)
+    return height, 2 * radius, why
 
 
 def _fit(trunks, values):
@@ -215,7 +265,9 @@ def _fit(trunks, values):
     return lambda t: float(np.exp(a + b * np.log(t)))
 
 
-def trees(layer, points, g):
+def trees(layer, points, g, flown):
+    """`flown` is the survey's time (ISO, fetch.flown()): trees planted later are not in it."""
+    survey = datetime.datetime.fromisoformat(flown).timestamp() * 1000  # the city's milliseconds
     footprints = np.asarray(g.S) == ground.BUILDING
     height = _reader(g)
     p = points[_on_grid(g, points[:, :2])] if len(points) else points
@@ -226,17 +278,20 @@ def trees(layer, points, g):
     index = cKDTree(p[:, :2]) if len(p) else None
     diameters = [f["attributes"]["DIAM"] for f in layer if f["attributes"]["DIAM"]]
     usual = float(np.median(diameters)) if diameters else 8
+    stems = np.array([f["geometry"].coords[0][:2] for f in layer]).reshape(-1, 2)
     rows = []
     for f in layer:
         a, xz = f["attributes"], np.array(f["geometry"].coords[0][:2])
         if not _on_grid(g, xz[None])[0]:
             continue
         trunk = (a["DIAM"] or usual) * INCH
-        later = (a.get("PLANTED_DATE") or 0) > SURVEY
-        seen = None if later or not a["DIAM"] else _from_lidar(xz, trunk, p, index)
+        later = (a.get("PLANTED_DATE") or 0) > survey
+        gaps = np.hypot(*(stems - xz).T)
+        reach = gaps[gaps > 0.1].min(initial=np.inf) / 2 + 0.5  # half a metre for the width of a ring
+        seen = None if later or not a["DIAM"] else _from_lidar(xz, trunk, p, index, reach)
         rows.append((a, xz, trunk, seen))
     measured = [(t, *seen) for _, _, t, seen in rows if seen]
-    fits = [_fit(*np.array([(m[0], m[k]) for m in measured if m[k]]).reshape(-1, 2).T) for k in (1, 2)]
+    fits = [_fit(*np.array([(m[0], m[k]) for m in measured if k == 1 or not m[3]]).reshape(-1, 2).T) for k in (1, 2)]
     off = distance_transform_edt(~np.isin(g.S, [ground.VERGE, ground.YARD])) * ground.CELL
     out = []
     for a, xz, trunk, seen in rows:
@@ -245,30 +300,38 @@ def trees(layer, points, g):
         name = a["SCIENTIFIC_NAME"] or "Unknown"
         sizes = []
         for k, assumed in enumerate((50 * trunk, 25 * trunk)):
-            if seen and seen[k]:
+            if seen and (k == 0 or not seen[2]):
                 sizes.append((seen[k], "LiDAR"))
-            elif fits[k]:
-                sizes.append((fits[k](trunk), "block fit"))
-            else:
-                sizes.append((assumed, "assumed"))
+                continue
+            guess = (fits[k](trunk), "block fit") if fits[k] else (assumed, "assumed")
+            sizes.append(max(guess, (seen[k], "at least, LiDAR")) if seen else guess)
         (h, h_from), (c, c_from) = sizes
         out.append(Tree(a["UNITID"], float(xz[0]), float(xz[1]), trunk, h, c, a["GENUS"] or "Unknown",
-                        is_evergreen(a["GENUS"], name), "measured" if a["DIAM"] else "estimated", h_from, c_from,
+                        is_evergreen(a["GENUS"], name), "city" if a["DIAM"] else "estimated", h_from, c_from,
+                        seen[2] if seen else "no height from LiDAR",
                         bool(doubtful), float(off[at]) if doubtful else 0.0))
     return out
 
 
 def blocked(g, buildings, trees, doubtful=True):
-    """Cells a robot cannot enter: inside a building outline or a trunk. `doubtful` keeps trunks of doubtful position."""
+    """Cells a robot cannot enter: inside a building outline, except its open ground, or inside a trunk.
+
+    `doubtful` keeps trunks of doubtful position.
+    """
     trees = [t for t in trees if doubtful or not t.doubtful]
     m = np.zeros(g.H.shape, bool)
-    shapes = [b.outline for b in buildings] + [shapely.Point(t.x, t.z).buffer(t.trunk_m / 2) for t in trees]
-    for s in shapes:
+    shapes = [(b.outline, b.levels) for b in buildings]
+    for s, roof in shapes + [(shapely.Point(t.x, t.z).buffer(t.trunk_m / 2), None) for t in trees]:
         x0, z0, x1, z1 = s.bounds
         (i0, i1), (j0, j1) = (np.searchsorted(v, (a, b)) for v, a, b in ((g.z, z0, z1), (g.x, x0, x1)))
         shapely.prepare(s)
         X, Z = np.meshgrid(g.x[j0:j1], g.z[i0:i1])
-        m[i0:i1, j0:j1] |= shapely.contains_xy(s, X, Z)
+        inside = shapely.contains_xy(s, X, Z)
+        if roof and roof.open.any():
+            i, j = (((v - v0) // roof.cell).astype(int).clip(0, k - 1)
+                    for v, v0, k in zip((Z, X), (roof.z0, roof.x0), roof.open.shape))
+            inside &= ~roof.open[i, j]
+        m[i0:i1, j0:j1] |= inside
     for t in trees:  # a trunk thinner than a cell still blocks one
         m[np.abs(g.z - t.z).argmin(), np.abs(g.x - t.x).argmin()] = True
     return m
@@ -287,7 +350,10 @@ def check_fit(found):
 
 
 def _picture(g, houses, plants, path):
-    """Plan view, north up: roofs by height (dark is low, yellow is high), trees as crowns."""
+    """Plan view, north up: roofs by height (dark is low, yellow is high) with their median, trees as crowns.
+
+    Crown outlines: green is measured, orange has an estimated width, red an estimated height too.
+    """
     from PIL import Image, ImageDraw
 
     n, scale = 1600, 1600 / (frame.BLOCK[2] - frame.BLOCK[0])
@@ -301,6 +367,8 @@ def _picture(g, houses, plants, path):
         for (i, j), h in np.ndenumerate(r.height):
             if not np.isnan(h):
                 k, x, z = min(h / 30, 1), r.x0 + j * r.cell, r.z0 + i * r.cell
+                if r.open[i, j]:
+                    continue
                 draw.rectangle([*at([(x, z)])[0], *at([(x + r.cell, z + r.cell)])[0]],
                                fill=(int(50 + 205 * k), int(60 + 150 * k), int(120 - 70 * k), 255))
         for x0, z0, x1, z1 in r.walls:
@@ -308,12 +376,13 @@ def _picture(g, houses, plants, path):
         for part in shapely.get_parts(b.outline):
             draw.line(at(part.exterior.coords), fill=(0, 0, 0) if b.source == "measured" else (255, 0, 0), width=2)
         c = b.outline.representative_point()
-        words = f"{b.eave:.1f}" if b.roof == "flat" else f"{b.eave:.1f}/{b.ridge:.1f}"
+        words = f"{np.nanmedian(r.height):.1f}"
         draw.text(at([(c.x, c.y)])[0], words + ("" if b.source == "measured" else " est"), fill="white", anchor="mm")
     for t in plants:
         (x, y), r = at([(t.x, t.z)])[0], t.crown_m / 2 * scale
         draw.ellipse((x - r, y - r, x + r, y + r), fill=(20, 90, 60, 110) if t.evergreen else (90, 170, 60, 110),
-                     outline=(0, 60, 0) if t.height_from == "LiDAR" else (200, 0, 0))
+                     outline=(0, 60, 0) if t.height_from == t.crown_from == "LiDAR" else
+                     (230, 130, 0) if t.height_from == "LiDAR" else (200, 0, 0))
         draw.ellipse((x - 3, y - 3, x + 3, y + 3), fill=(255, 0, 255) if t.doubtful else (80, 40, 10))
     image.save(path)
 
@@ -325,10 +394,15 @@ def summary(houses, plants):
                           for k in ("measured", "estimated")}, roofs=dict(Counter(b.roof for b in houses)),
                           flat_with_several_levels=sum(b.roof == "flat" and b.spread > 2 for b in houses),
                           roof_cells=dict(size_m=ROOF_CELL, measured=sum(int((~np.isnan(b.levels.height) & ~b.levels.filled).sum()) for b in houses),
-                                          filled_from_neighbours=sum(int(b.levels.filled.sum()) for b in houses)),
+                                          filled_from_neighbours=sum(int(b.levels.filled.sum()) for b in houses),
+                                          open_ground=sum(int(b.levels.open.sum()) for b in houses),
+                                          note="this grid is the roof to draw; eave and ridge are single numbers for the record. "
+                                               "Low cells with a step to the ground outside are decks or closed courtyards, and blocked"),
                           error="unknown"),
-        "trees": dict(source="City of Seattle position, species and trunk; sizes not from the city",
-                      **{k: sum(t.source == k for t in plants) for k in ("measured", "estimated")},
+        "trees": dict(source="City of Seattle position, species and trunk; height and crown each have their own label",
+                      trunk_from=dict(Counter(t.trunk_from for t in plants)),
+                      lidar_flown=fetch.flown(),
+                      season="mid-April: thin leaves, so measured crowns may be too small",
                       downloaded=tree_file.get("time"), records_downloaded=tree_file.get("count"),
                       pinned="the city changes this layer daily; this copy stays until a refresh is asked for",
                       estimates="block fit: a power law through this block's own LiDAR trees. The Urban Tree Database (CC0) "
@@ -337,7 +411,12 @@ def summary(houses, plants):
                                               metres_to_verge_or_yard=round(t.off_by, 2)) for t in plants if t.doubtful],
                       height_from=dict(Counter(t.height_from for t in plants)),
                       crown_from=dict(Counter(t.crown_from for t in plants)),
-                      error=dict(what="block fit minus LiDAR height, each tree left out in turn", trees=len(miss),
+                      crown_not_measured=dict(Counter(t.crown_note for t in plants if t.crown_note)),
+                      crown_estimates="the fit rests on small trees that stand alone, so it is low for big ones; a crown "
+                                      "that meets a neighbour's is drawn at least as wide as LiDAR saw it",
+                      error="unknown: no height or crown here was checked on the ground",
+                      block_fit_against_lidar=dict(what="metres, height from the block fit minus LiDAR height, each tree left "
+                                 "out in turn: how good the estimates are, not how good LiDAR is", trees=len(miss),
                                  median=round(float(np.median(miss)), 2), median_size=round(float(np.median(np.abs(miss))), 2),
                                  worst=round(float(np.abs(miss).max()), 2)) if len(miss) else "unknown"),
     }
@@ -345,7 +424,7 @@ def summary(houses, plants):
 
 def main():
     g, points = ground.build(), fetch.lidar()
-    houses, plants = buildings(fetch.layer("buildings"), points, g), trees(fetch.layer("trees"), points, g)
+    houses, plants = buildings(fetch.layer("buildings"), points, g), trees(fetch.layer("trees"), points, g, fetch.flown())
     g.manifest.update(summary(houses, plants))
     ground.save(g)
     _picture(g, houses, plants, ground.BUILD / "things.png")

@@ -207,6 +207,7 @@ def fake_lidar(monkeypatch):
     las.classification = [2, 1, 1, 7, 18, 1]
     las.withheld = [0, 0, 1, 0, 0, 0]
     las.return_number, las.number_of_returns = [1, 2, 1, 1, 1, 3], [4] * 6
+    las.gps_time = [302395408.0] * 5 + [302395934.0]
     data = io.BytesIO()
     las.write(data, do_compress=True)
     files = {"declared": 6, "downloads": 0}
@@ -229,6 +230,11 @@ def test_withheld_and_noise_points_are_dropped(tmp_path, fake_lidar):
     p = fetch.lidar(cache=tmp_path)
     assert p[:, 2].tolist() == [70, 71, 75] and p[:, 3].tolist() == [2, 1, 1]
     assert p[:, 4].tolist() == [1, 2, 3]
+
+
+def test_flight_date_comes_from_the_points(tmp_path, fake_lidar):
+    fetch.lidar(cache=tmp_path)
+    assert fetch.flown(tmp_path) == "2021-04-14T00:29:50+00:00"
 
 
 def test_lidar_file_with_missing_points_is_refused(tmp_path, fake_lidar):

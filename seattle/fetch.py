@@ -46,6 +46,7 @@ LAYERS = {
     "trees": "SDOT_Trees_CDL",
     "buildings": "Building_Outlines_2023",
 }
+LEAP_SECONDS = 18  # GPS ahead of UTC since 2017
 PINNED = ("trees",)  # layers the city changes daily: the first copy stays until a refresh is asked for
 PAGE = 2000
 MARGIN = 20  # metres kept around the block
@@ -236,7 +237,7 @@ def _download_lidar(cache, box, key):
         x, y = np.asarray(las.x), np.asarray(las.y)
         m = (x >= west) & (x <= east) & (y >= south) & (y <= north)
         m &= ~np.isin(las.classification, NOISE) & (np.asarray(las.withheld) == 0)
-        return np.column_stack([x, y, las.z, las.classification, las.return_number])[m]
+        return np.column_stack([x, y, las.z, las.classification, las.return_number, las.gps_time])[m]
 
     nodes, pages = {}, ["0-0-0-0"]  # nodes: file name to its number of points
     with ThreadPoolExecutor(12) as pool:
@@ -247,9 +248,22 @@ def _download_lidar(cache, box, key):
             pages = [k for k, n, page in found if n == -1 and k != page]
         points = np.vstack(list(pool.map(read, sorted(nodes))))
     data = io.BytesIO()
-    np.savez_compressed(data, key=key, points=points)
+    np.savez_compressed(data, key=key, points=points[:, :5])
     _replace(cache / "lidar.npz", data.getvalue())
-    _record(cache, "lidar", url=LIDAR + "ept.json", count=len(points), nodes=sorted(nodes))
+    _record(cache, "lidar", url=LIDAR + "ept.json", count=len(points), nodes=sorted(nodes),
+            flown=[_utc(points[:, 5].min()), _utc(points[:, 5].max())])
+
+
+def _utc(gps):
+    """Adjusted standard GPS time (seconds since 1980 less 1e9) as UTC. The files' headers say week time,
+    but a week has 604,800 seconds and the values are near 3e8."""
+    start = datetime.datetime(1980, 1, 6, tzinfo=datetime.UTC)
+    return (start + datetime.timedelta(seconds=int(gps) + 10**9 - LEAP_SECONDS)).isoformat()
+
+
+def flown(cache=RAW):
+    """When the laser first passed over the box, UTC, from the points' own GPS time."""
+    return _sources(Path(cache))["lidar"]["flown"][0]
 
 
 def lidar(cache=RAW, box=LIDAR_BOX):
@@ -258,7 +272,7 @@ def lidar(cache=RAW, box=LIDAR_BOX):
     Without withheld points and noise. Raises if roofs do not line up with the building outlines.
     """
     cache, box = Path(cache), [float(v) for v in box]
-    key = _fingerprint(box, LIDAR, NOISE, _box_3857, _download_lidar)
+    key = _fingerprint(box, LIDAR, NOISE, _box_3857, _download_lidar, _utc)
 
     def read():
         with np.load(cache / "lidar.npz") as f:
