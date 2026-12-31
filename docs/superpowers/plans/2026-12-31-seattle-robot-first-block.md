@@ -271,7 +271,36 @@ def test_slide_alone_continues(): r = run(slides_then_recovers, "winter"); asser
 - [ ] **Step 8: Run the pilot:** 20 deliveries in summer and the same 20 in winter for each of low, normal and high. 80 runs, spread over 8 processes. Write `build/pilot.csv` and add playback of any run to the page.
 - [ ] **Step 9: Commit** `feat: robot drives the block in summer and snow`
 
-**GATE 2. Stop.** Show Xavier the same delivery in both seasons and the pilot table. Equal scores are a valid result if the physics tests pass. Then write Plan 2: the whole neighborhood, autumn and spring, training, and 100 fixed deliveries per season on blocks never used for practice.
+### Task 8: People and cars
+
+**Files:** Create `seattle/traffic.py`, `seattle/settings.py`, `tests/test_traffic.py`; modify `seattle/drive.py`, `seattle/seasons.py`, `web/main.js`
+
+**Interfaces:**
+- Produces: `settings.Settings(season="summer", people="none", cars="none", clearing="normal", grip="normal", seed=0)`. People and cars take `none, few, normal, many`; clearing and grip take `low, normal, high`. It replaces the `season_name, case` arguments of `drive.run`.
+- Produces: `traffic.Traffic(g, season, settings)` with `step(dt, robot_xz)`, `people` and `cars` (arrays of x, z, heading, speed).
+- `Result.end` gains `hit_person` and `hit_car`.
+
+- [ ] **Step 1: Write the failing tests**
+
+```python
+def test_none_means_none():          t = traffic(people="none", cars="none"); assert len(t.people) == len(t.cars) == 0
+def test_none_changes_no_result():   assert run(d, Settings()) == result_before_traffic_existed(d)
+def test_people_stay_legal():        assert no_one_in_road_away_from_crossings(run_minutes(2, people="many"))
+def test_people_avoid_a_parked_robot(): assert contacts_with_parked_robot(people="many") == 0
+def test_car_stops_for_person():     assert min_gap(car, person_in_crossing) > 1.0
+def test_car_needs_more_room_on_snow(): assert stopping_distance(grip=.3) > 2 * stopping_distance(grip=.8)
+def test_robot_senses_both():        assert laser_sees(person) and laser_sees(car)
+def test_same_seed_same_traffic():   assert same(traffic(seed=4), traffic(seed=4))
+```
+
+- [ ] **Step 2: Run** `uv run pytest tests/test_traffic.py -v`. Expected: FAIL.
+- [ ] **Step 3: Implement.** Social-force steering for people; lane following with a safe gap for cars. Counts and speeds come from `research_notes/Seattle robot simulator/sources.md`, copied to `docs/ASSUMPTIONS.md` with source or the word "guess".
+- [ ] **Step 4: Add the settings panel** to the page, one control per setting, with a summary line of what is on.
+- [ ] **Step 5: Run all tests.** Expected: PASS.
+- [ ] **Step 6: Repeat the 20 pilot deliveries** in summer and winter with people and cars at normal; add them to `build/pilot.csv`.
+- [ ] **Step 7: Commit** `feat: people and cars as settings`
+
+**GATE 2. Stop.** Show Xavier the same delivery in both seasons and the pilot table, with and without people and cars. Equal scores are a valid result if the physics tests pass. Then write Plan 2: the whole neighborhood, autumn and spring, training, and 100 fixed deliveries per season on blocks never used for practice.
 
 ## Notes for Plan 2
 

@@ -18,6 +18,7 @@ Why: it is an entry for Daniel Pelaez's OpenStreet3D challenge ($1,000 to anyone
 - Different seasons, with snow modeled.
 - Winter is 5 cm of snow, with some places cleared.
 - 100 test deliveries in each season.
+- People walking and cars, as settings a visitor can change, to see how everything works together (added after approval).
 - The project goes on whatever Daniel says about the challenge.
 - As real as possible. When realism and looks or speed conflict, realism wins.
 
@@ -32,7 +33,6 @@ Why: it is an entry for Daniel Pelaez's OpenStreet3D challenge ($1,000 to anyone
 ## Non-goals
 
 - All of Seattle. Photo-real facades. A game with levels or points.
-- People, cars, moving traffic.
 - Any claim about real robots or real sidewalk safety.
 
 ## Anti-goals
@@ -112,6 +112,18 @@ Snow depth varies with slope and tree cover, and slides off steep roofs. The rob
 The normal winter is 5 cm of snow. Some building fronts are cleared and the rest are not, so a robot meets both on one trip. Clearing goes by whole building front, since that is who shovels, with a fixed random seed. The share cleared comes from a source if one exists, otherwise it is labeled a guess and tested at a low and a high value. Ice appears only in patches.
 
 One normal case per season is written down before any training and gives the headline. The low and high ends of each range are extra tests and never replace it. Each grip and depth value comes from a cited source and is given as a range. Results are reported across that range. If no source is found, the value is labeled a guess.
+
+### People and cars
+
+Settings, each changed on its own: **season**, **people** (none, few, normal, many), **cars** (none, few, normal, many), **sidewalk clearing** (low, normal, high) and **grip** (low, normal, high). The same settings and seed always give the same run.
+
+- People walk on sidewalks and cross at legal crossings. They steer around each other and the robot, and slow down on snow and steep grades.
+- Cars drive on the correct side at the posted limit, slower in snow, stop at crossings when someone is in them, and need more distance to stop on low grip. Parked cars are part of the car setting.
+- "Normal" comes from Seattle's own pedestrian and traffic counts where they exist. Otherwise it is labeled a guess.
+- The robot sees both only through its distance sensors. Hitting a person or a car ends a delivery and is reported separately.
+- Cars need a decent open-licensed model. Hand-coded ones looked bad in the earlier experiment.
+
+Claude's call: the main season comparison runs with people and cars off, so the season is the only thing that changes. The same 100 deliveries per season are then repeated with both at normal and reported beside it.
 
 ## The experiment, fixed before results
 
