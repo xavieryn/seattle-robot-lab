@@ -87,6 +87,20 @@ def test_direction_of_a_slope():
         assert w.lean[mid] == pytest.approx(np.multiply(0.1, way), abs=0.004)
 
 
+def test_slope_on_a_path_that_runs_askew():
+    """A diagonal path 0.8 m wide on a plane that rises 10% to the east and 4% to the north."""
+    g = strip(hill(0))
+    x, z = np.meshgrid(g.x, g.z)
+    g.S[:] = np.where(abs(x - z) < 0.4 * np.sqrt(2), ground.SIDEWALK, ground.YARD)
+    g.H[:] = 100 + 0.10 * x - 0.04 * z
+    plan = seasons.lay(g, [], [])
+    w = reach.ways(g, plan)
+    inner = (w.cells > 40).all(1) & (w.cells < 440).all(1)
+    assert np.allclose(w.lean[inner], (0.10, -0.04), atol=0.004)
+    k = tuple(w.cells[inner].T)
+    assert np.allclose(plan.slope[k] * seasons.SLOPE_STEP, np.hypot(0.10, 0.04), atol=0.003)
+
+
 def test_ice_counts_under_the_wheels_that_are_on_it():
     """On 15% of wet pavement (grip 0.6) a patch of 0.3 m all across stops nothing: it is under two wheels of six at a time. A whole band of ice (grip 0.1) does."""
     g = strip(hill(0.15, 0, 24), wide=0.8)

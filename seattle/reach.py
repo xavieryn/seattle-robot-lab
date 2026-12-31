@@ -20,7 +20,7 @@ from seattle.ground import CELL, RAMP, SIDEWALK
 
 STEPS = np.array([(0, 1), (1, 3), (1, 2), (2, 3), (1, 1), (3, 2), (2, 1), (3, 1),
                   (1, 0), (3, -1), (2, -1), (3, -2), (1, -1), (2, -3), (1, -2), (1, -3)])  # south and east, in blocks; then backwards.
-# With 24 of them the share is up to 2 points lower, with 48 the same within 0.1 point.
+# With 48 or 64 of them the share is up to 0.4 points higher on this block (12 mixes tried).
 HALF = len(STEPS)
 STEPS = np.concatenate([STEPS, -STEPS])
 LONG = np.hypot(*STEPS.T) * 2 * CELL  # metres
