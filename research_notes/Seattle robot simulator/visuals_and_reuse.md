@@ -212,3 +212,63 @@ Run on perspective crops, not on the equirectangular image. KartaView already ma
 - KartaView: only one other sequence within about 250 m (2019, flat 1920x1080, none in our box).
 - Mapillary: content from users is CC BY-SA (https://www.mapillary.com/terms , opened). Coverage inside the box **not checked** (needs an account token). The Commons copies nearest us are 169 m away. Worth one manual look on mapillary.com by the user.
 - Panoramax: nothing within 500 m. Commons: one cherry-blossom photo in the box.
+
+## 7. Every open detail layer for the block
+
+Counts: live queries on box lon -122.3610..-122.3520, lat 47.6240..47.6325 (about 670 x 950 m; the 160 m block has far fewer), 2026-12-31. Field lists read from each service.
+
+URL patterns: **C** = https://services.arcgis.com/ZOyb2t4B0UYuYNYH/arcgis/rest/services/<name>/FeatureServer/<layer> ; **K** = https://services.arcgis.com/Ej0PsM5Aw677QF1W/arcgis/rest/services/<name>/FeatureServer/<layer>
+
+Licences:
+- **S** = City of Seattle item text is only an accuracy disclaimer: no explicit licence. The City publishes these as open data ("SDOT GIS Datasets" is listed Public Domain on data.seattle.gov; the zoning item says PDDL), but per-layer licence is not stated. Credit the City.
+- **KC** = https://kingcounty.gov/en/dept/kcit/data-information-services/gis-center/about/terms-conditions-copyrights (read): may copy, distribute and use, **may not sell** the data.
+- **SCL-R** = "all rights reserved" or "no warranties ... with respect to reuse": avoid.
+
+| # | Layer | URL | Count | Useful fields | Lic |
+|---|---|---|---|---|---|
+| 1 | Pavement markings: longitudinal lines | C `SDOT_Channelization_view/4` | 309 | Type, Color, UseDesignation | S |
+| 2 | Pavement markings: transverse (stop bars), legends/symbols, panels, islands/posts, lane widths | C same service `/5`, `/6`, `/3`, `/0`, `/1` | 949, 76, 60, 696, 317 | Color, Type, Height, TextRotation, LaneWidth | S |
+| 3 | Marked crosswalks (already fetched) | C `Marked_Crosswalks_(Active)/0` | 55 | MARKING_TYPE, COLOR, MATERIAL, WIDTH | S |
+| 4 | Poles with heights | C `Seattle_City_Light_Poles/0` (`SCL_Light_Poles/0` 447, SCL-R) | 446, 311 with streetlight | HEIGHT, HasStreetlight | S |
+| 5 | Overhead wires | C `Seattle_City_Light_Lines/2` | 769, of which **463 overhead** | ConductorType1 = OH/UG (2D lines: hang them at pole HEIGHT with sag, invented) | S |
+| 6 | Street signs | C `SDOT_Street_Signs/1` | 2096 | CATEGORYDESCR, TEXT, FACING, SUPPORT, SIGNSZ, COLOR1 (273 street names) | S |
+| 7 | Year built and storeys per lot | C `Existing_Land_Use_(20-category)/0`, join on `PIN` to building outlines | 597 | YR_BUILT_MAX, NR_STORIES_MAX, BLDG_DESC, YR_RENOV_MAX | S |
+| 8 | Same, address points, residential | K `Residential_Parcels_with_Building_Age/2` (also Apartment 211, Commercial 360, Condo 139) | 311 | YrBuilt, Stories (2.5 etc.), YrRenovate | KC |
+| 9 | Trees from all city departments | C `Combined_Tree_Point/0` | **1489** | SCIENTIFIC_NAME, COMMON_NAME, DBH, SOURCE_DEPT | S |
+| 10 | Driveways and parking lots (polygons) | C `Driveways_and_Parking_Lots/10` | 532 | geometry | S |
+| 11 | Surface type polygons (impervious / not) | C `Surface_Type/0` | 7090 | IMP_TYPE_I, PERV_IMPERV | S |
+| 12 | House numbers | C `Active_Addresses_(MAF)NEW/0` ; K `ADDRESS_POINT_642/0` | 916 ; 771 | MAF_ADDRESS, ADDR_HN | S / KC |
+| 13 | OpenStreetMap | Overpass API | 11402 elements, 570 buildings | see below | ODbL |
+| 14 | Stairways | C `Stairways_(Active)/0` | 13 | STAIRWAYWIDTH, LENGTH, NBR_STAIRRISER, RAILTYPE | S |
+| 15 | Retaining walls | C `Retaining_Walls_(Active)/0` | 17 | material, min/max height, length | S |
+| 16 | Catch basins, inlets, junction boxes | C `SPU_DWW_Catch_Basins_Inlets_Junction_Boxes_Sandboxes_and_Trash_Racks/2,3,4` | 195, 95, 16 | type, cover elevation reference | S |
+| 17 | Gutter lines | C `SPU_DWW_Surface_Drainage_Curb_and_Gutter/1` | 35 | material, type | S |
+| 18 | Parking signs and kerb parking | C `Parking_Signs/0` (overlaps #6); `Parking_Features/2` | 1383 ; 334 | FACING, TEXT; SIDE, PARKING_CATEGORY | S |
+| 19 | Paid kerb spaces and pay stations | C `Paid_Area_Curb_Spaces/0` ; `SDOT_Pay_Stations/0` | 742 ; 29 | SPACELENGTH, SIDE; MODEL | S |
+| 20 | Traffic signals, pedestrian signals | C `Traffic_Signal_Assemblies_(Active)/0` ; `Accessible_Pedestrian_Signals_(Active)/0` | 12 ; 10 | SIGNAL_TYPE, PEDSIGNALYN | S |
+| 21 | Bus stops | K `TRANSITSTOP_POINT_2648/0` | 32 | NUM_SHELTERS, AWNING, STOP_TYPE, street names | KC |
+| 22 | Bike racks | C `Bicycle_Racks_(Active)/0` | 35 | RACK_CAPACITY, COLOR, MODEL_TYPE | S |
+| 23 | Litter cans | C `Active_Public_Litter_and_Recycling_Cans/6` | 20 | pc_can_type, coordinates | S (empty licence) |
+| 24 | Park benches ; street furnishings | C `Park_Bench/0` ; `Street_Furnishings_(Active)/0` | 34 ; 7 | BNCH_TYPE, MAT, length; MATERIAL, STYLE | S |
+| 25 | Guardrails, traffic circle, landscaping, public art | C `Guardrails_(Active)/1`, `Traffic_Circles_view/0`, `Landscape_Complexes_(Active)/0`, `Public_Art/0` | 6, 1, 5, 1 | type, size | S |
+| 26 | Parcel outlines (lot edges, for fences) | K `property__parcel_area/0` | 541 | PIN | KC |
+| 27 | Unreinforced masonry buildings (**real brick**) | C `SDCI_Unreinforced_Masonry_Buildings/1` | 18 | YEAR_BUILT, STORIES, OCCUPANCY | S |
+| 28 | Zoning (height limits) | C `Zoning_with_Development_Assumptions` | 21 | ZONING, BASE_HEIGHT | PDDL |
+
+Checked, nothing to use: speed humps, speed cushions, radar signs, miscellaneous structures (0 in box); K `POLE_POINT_1472`, `WPTP_BuildingFootprints` (0). Hydrants: only an SPU view marked "for use in the DSO External Map and approved exceptions only" (count query failed): **do not use**; take OSM's 10. `SPU_Storm_Drain_Stencil_Map` (135) is "all rights reserved".
+
+### OpenStreetMap (Overpass query, ODbL; share-alike applies to derived databases, credit required)
+- Buildings 570: `addr:housenumber` 371, `building:levels` 50, `start_date` 17, `building:material` 4, `roof:shape` 3, `height` 1, `roof:colour` 1, `building:colour` 0. **No use for facade colour.** 10 `building:part`.
+- Also: sidewalks 590, kerbs 411, crossings 334, trees 119, benches 22, steps 20, bus stops 18, power poles 16, signals 15, hydrants 10, waste baskets 7, fences 5, post boxes 5, shops and cafes (names for shopfronts). No power lines seen. Query: all `nwr` in the box at https://overpass-api.de/api/interpreter
+
+### Colour sources
+| Source | What it gives | Licence | How |
+|---|---|---|---|
+| KartaView 13000 px panoramas | facade colour and material | CC BY-SA 4.0 (secondary source) | section 6 |
+| NAIP 2023-10-07, 0.6 m | roof and ground colour | public domain (USDA; licence page not opened) | STAC search https://planetarycomputer.microsoft.com/api/stac/v1/search?collections=naip&bbox=-122.3610,47.6240,-122.3520,47.6325 ; COG needs an anonymous signed URL (`/api/sas/v1/sign?href=...`, from memory, not run) |
+| NAIP export (one request) | PNG tile | same | `https://imagery.nationalmap.gov/arcgis/rest/services/USGSNAIPPlus/ImageServer/exportImage?bbox=-122.3610,47.6240,-122.3520,47.6325&bboxSR=4326&imageSR=32610&size=1130,1575&format=tiff&f=image` (small PNG test returned 200; which year it serves was not confirmed) |
+| NOAA 2018 ortho, 0.5 m | roof colour, markings check | US federal, no access constraints | tile 547500e5275000n, section 1 |
+
+Wall material: no open parcel-wide field found. King County's assessor residential extract is said to have a brick/stone percentage (from memory; download terms not readable): not verified.
+
+Overhead wires and poles: items 4 and 5 are the open City Light layers. No crossarm or cable-count data found; those are invented.
