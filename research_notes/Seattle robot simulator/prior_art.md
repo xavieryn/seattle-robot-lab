@@ -71,3 +71,48 @@ Elm Street Lab, https://github.com/jpig18/elm-street-lab , MIT (opened: "Copyrig
 | mixedTraffic, https://github.com/MTGermany/mixedTraffic | GPL-3.0 (API field) | Browser road traffic | **Skip** (GPL) |
 
 - **Build our own**: walkers follow sidewalk centre lines with a simple push-apart term; cars follow lane lines at set speed with stop-for-obstacle. Numbers in sources.md C10-C11. No JavaScript social-force library turned up (one search).
+
+## Tree crowns from trunk size
+
+**Source (opened, downloaded by script, no login):** City of Portland `Park_Tree_Assessment`, 25,737 park trees with Species, DBH, TreeHeight, CrownWidthNS/EW.
+https://services.arcgis.com/quVN97tn06YNGj9s/arcgis/rest/services/Park_Tree_Assessment/FeatureServer/0
+- Terms (item licence field, opened): "distributed under the terms of the City of Portland Data Distribution Policy ... provided as is". **No named open licence**; the policy text was not found. City ordinance 188356 calls for open licensing (summary only). Credit "City of Portland"; ship fitted numbers, not their rows.
+- Units (from the values): DBH inches, height and crown feet. The fits below output metres.
+- The equations are **my own least-squares fit** (log-log) of that data, not published ones. `C` = crown width (mean of NS, EW), `H` = height.
+- Ag Data Commons lists the Urban Tree Database as CC0, but its only file is a link back to the Forest Service host that refuses scripts. Not used.
+
+`C_m = a * DBH_in ** b` and `H_m = a * DBH_in ** b`. "Spread" = one standard deviation as a multiply/divide factor.
+
+```python
+# genus: (crown_a, crown_b, crown_spread, height_a, height_b, height_spread, n, dbh_lo_in, dbh_hi_in)
+TREE_ALLOMETRY = {
+    "Prunus":     (1.994, 0.569, 1.33, 3.657, 0.365, 1.42, 1351, 2, 32),
+    "Crataegus":  (2.554, 0.483, 1.22, 3.697, 0.389, 1.25,  314, 1, 32),
+    "Acer":       (1.859, 0.649, 1.27, 2.291, 0.644, 1.33, 3578, 2, 52),
+    "Aesculus":   (1.295, 0.715, 1.19, 2.199, 0.648, 1.20,  115, 2, 50),
+    "Salix":      (1.636, 0.622, 1.25, 3.387, 0.420, 1.27,   58, 2, 53),
+    "Pinus":      (1.196, 0.696, 1.24, 1.561, 0.798, 1.37, 1003, 2, 39),
+    "Malus":      (1.988, 0.599, 1.22, 2.109, 0.524, 1.29,  314, 2, 23),
+    "Robinia":    (1.799, 0.621, 1.23, 5.105, 0.412, 1.36,  150, 1, 57),
+    "Cornus":     (1.782, 0.648, 1.31, 2.518, 0.600, 1.31,  371, 1, 25),
+    "Parrotia":   (0.886, 1.036, 1.24, 2.814, 0.522, 1.21,   30, 1, 20),
+    "Fagus":      (1.022, 0.861, 1.27, 2.414, 0.702, 1.26,  255, 2, 48),
+    "Quercus":    (1.294, 0.783, 1.29, 2.923, 0.626, 1.25, 2076, 1, 58),
+    "Gleditsia":  (1.940, 0.685, 1.21, 2.876, 0.566, 1.26,  155, 1, 24),
+    "Magnolia":   (1.530, 0.681, 1.30, 2.650, 0.522, 1.31,  278, 1, 33),
+    "Thuja":      (1.683, 0.527, 1.24, 2.642, 0.621, 1.28,  946, 1, 54),
+    # fallbacks
+    "small_broadleaf": (1.873, 0.601, 1.31, 3.025, 0.444, 1.38,  2683, 1, 31),  # Arbutus, Ligustrum
+    "large_broadleaf": (1.522, 0.713, 1.32, 2.584, 0.635, 1.33, 12062, 1, 53),  # unknown, Paulownia, others
+    "conifer":         (1.410, 0.618, 1.29, 2.031, 0.798, 1.37, 10517, 2, 60),  # Juniperus, Taxus
+}
+```
+
+**Coverage:** genus-specific for 107 of our 122 records; the other 15 use a fallback.
+
+**Check against this block's LiDAR** (`web/data/meta.json`):
+- 11 measured crowns (7 Prunus, 3 Malus, 1 Crataegus): predicted / measured median **1.58** (mean 8.1 m predicted vs 5.3 m measured; mean absolute error 3.3 m).
+- 59 LiDAR heights: predicted / measured median 1.56.
+- 17 "at least" crowns: 16 predictions are at or above the measured floor.
+- Likely reasons, not proven: Seattle street trees are pruned and root-bound while these are park trees; the flight was mid-April (thin leaves); crowns that could be measured are the isolated, smaller ones.
+- **Advice:** height already comes from LiDAR, so keep it. For crowns without a measurement, a height-based correction is safer than raw DBH: multiply the prediction by (LiDAR height / predicted H), limited to 0.5-1.2, then never go below the LiDAR floor. That correction is my suggestion and is untested.
