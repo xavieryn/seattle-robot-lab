@@ -367,13 +367,12 @@ def limits(g, houses, plants, stable):
              f"With ramps only, a robot {ground.ROBOT} m wide can reach {net['largest_m2']:.0f} of {net['all_m2']:.0f} m2 of sidewalk "
              f"and ramp in one piece; the rest is {net['parts'] - 1} separate pieces. {climbing} Planned pavement that was too steep or off the "
              f"laser points is drawn as yard: {refused['sidewalk']:.0f} m2 of sidewalk and {refused['road']:.0f} m2 of road."),
-        item("ramps", "Ramps are drawn, not measured",
-             f"{len(ramps['placed'])} ramps stand at the city's points, fitted to the ground, with short landings we drew. "
+        item("ramps", "Most ramps are drawn, not measured",
+             f"{len(ramps['placed'])} ramps stand at the city's points, with short landings we drew. For {ramps['measured']} the laser "
+             "points show which way the ramp faces, square to the curb, and how steep it is; for the others they cannot, so those "
+             "are estimates: square to the curb, though the city often says at an angle, and 8.3% steep or less where the hill allows. "
              f"{len(ramps['not_placed'])} could not be placed. Steeper than the city's 8.3%: "
-             + (", ".join(f"{r['id']} ({abs(r['slope']):.0%})" for r in steep) or "none") + ". Those are probably wrong: a plane through the laser points there rises "
-             + " and ".join(f"{r['lidar_slope']:.0%} (give or take {r['lidar_slope_error']:.0%})" for r in ramps["placed"] if r["id"] in
-                            {s["id"] for s in steep} and r["lidar_slope"] is not None)
-             + ". The city says they face the corner at an angle; ours face straight across the street."),
+             + (", ".join(f"{r['id']} ({abs(r['slope']):.0%})" for r in steep) or "none") + ". Those two are doubtful: a bank stands behind them, and the points there do not look like a ramp."),
         item("ground", "Not all ground was measured",
              f"{cells['measured'] / g.Q.size:.0%} of the ground cells are labelled measured: three laser points within {ground.SUPPORT:.0f} m, none that "
              f"disagrees by over {ground.DISAGREE:.2f} m, and not under a building, on a ramp or beside an estimated curb. Another "
@@ -468,6 +467,8 @@ def write(g, buildings, trees, out=OUT):
         trees=[dict(id=t.id, x=round(t.x, 2), z=round(t.z, 2), trunk_m=round(t.trunk_m, 3), height=round(t.height, 2),
                     crown_m=round(t.crown_m, 2), genus=t.genus, evergreen=t.evergreen, conifer=t.genus in CONIFERS,
                     height_from=t.height_from, crown_from=t.crown_from, crown_note=t.crown_note, doubtful=t.doubtful) for t in trees],
+        ramps=[dict(id=r["id"], x=round(p.point[0], 2), z=round(p.point[1], 2), slope=r["slope"], source=r["source"], why=r["direction_note"],
+                    lidar_slope=r["lidar_slope"], lidar_slope_error=r["lidar_slope_error"]) for r, p in zip(g.manifest["ramps"]["placed"], g.ramps)],
         curbs=lines, network=networks, sun=dict(summer=[east, up, south]), flown=fetch.flown_there()[:10], flown_utc=fetch.flown(),
         errors=dict(rise_m={k: v["held_out"]["p95"] for k, v in errors.items()},
                     edge_m=edge_error(g, streets), corner_radius_m=ground.CORNER_RADIUS),

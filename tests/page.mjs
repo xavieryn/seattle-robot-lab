@@ -125,6 +125,16 @@ try {
   const slow = await run(`(() => { const t = performance.now(); for (let k = 0; k < 20; k++) lab.picked(700 + k, 450); return (performance.now() - t) / 20; })()`); check(slow < 30, 'a click is answered quickly', `${slow.toFixed(1)} ms`);
   await run('lab.fold(false); lab.home()');
 
+  { // A click on a ramp tells its slope and where that comes from
+    const { ramps } = JSON.parse(readFileSync(join(web, 'data/meta.json'), 'utf8')); let told = 0;
+    for (const r of truth.ramps) {
+      const [a, b] = scene(r.at[0], r.at[1]); await run('lab.set("measure", "on"); lab.set("overlay", "none")'); await run(`lab.camera([${a}, ${r.at[2] + 25}, ${b + .001}], [${a}, ${r.at[2]}, ${b}])`); await wait(80); await click(W / 2, 450);
+      const m = ramps.find(q => q.id === r.id), said = await text(); if (said.includes(r.id) && said.includes(`${(m.slope * 100).toFixed(1)}% steep, ${m.source === 'LiDAR' ? 'from laser' : 'an estimate'}`)) told++;
+      await run('lab.set("measure", "off"); lab.set("measure", "on")');
+    }
+    check(told === truth.ramps.length && told === 13, 'a click on a ramp tells its slope and source', `${told} of ${truth.ramps.length}`); await run('lab.home()');
+  }
+
   // The page never hides what is not real
   const limits = JSON.parse(readFileSync(join(web, 'data/limits.json'), 'utf8')).items, body = await run('document.body.textContent');
   check(limits.every(i => body.includes(i.title) && body.includes(i.text)), 'every limit is on the page', limits.length);

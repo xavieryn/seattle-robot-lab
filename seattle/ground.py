@@ -14,6 +14,7 @@ import numpy as np
 import shapely
 from scipy.interpolate import LinearNDInterpolator, RegularGridInterpolator
 from scipy.ndimage import distance_transform_edt, label, uniform_filter
+from scipy.optimize import least_squares
 from scipy.spatial import cKDTree
 
 from seattle import curbs, fetch, frame
@@ -31,6 +32,12 @@ CORNER_RADIUS = 3.0  # metres, assumed
 FADE = 4.0, 8.0  # metres past the curb over which its step fades from the bookkeeping
 RAMP_SLOPE, RAMP_LONGEST, FLARE_SLOPE = 0.083, 4.6, 0.10
 RAMP_REACH = 3.0
+RAMP_FIT = 2.5  # metres around a ramp whose points decide its direction
+POINT_NOISE = 0.02  # metres, of the points around a fitted ramp
+DECIDED = 4.0  # how much better the better direction must fit; at this density made-up ramps are then wrong 1 time in 50
+RAMP_RUNS = 0.6, 2.0  # metres, lengths a ramp fitted to the points may have
+NO_RAMP = 1.5  # misfit per point over which the points are no ramp
+COMPASS = dict(N=(0, -1), S=(0, 1), E=(1, 0), W=(-1, 0))
 RAMP_TOO_STEEP = 0.30  # the city's 8.3% on top of the steepest street here, 22%
 TOO_STEEP = 0.40  # pavement over half a metre; Seattle's steepest streets are about 26%
 DISAGREE = 0.15  # metres between the surface and the raw points near it
@@ -70,6 +77,15 @@ class Ramp(NamedTuple):
     slope: float  # as built, rise over run
     note: str
     landing: float = 0.0  # metres of pavement drawn through the verge, from the ramp to its sidewalk
+    source: str = "estimated"  # of direction and slope: LiDAR, if the raw points decide
+    faces: str = "curb"  # square to the curb, or the city's direction
+    direction_note: str = ""
+    lidar_slope: float = np.nan  # rise of the surface fitted to the raw points, and its standard error
+    lidar_error: float = np.nan
+    lidar_points: int = 0
+    margin: float = 0.0  # how much better the better direction fits, over DECIDED if decided
+    other: tuple = ()  # (point, out) if it faced as the city says
+    city_off: float = 0.0  # degrees between that and square to the curb
 
 
 class Part(NamedTuple):
@@ -183,7 +199,14 @@ def _place_ramps(city, road, walks, found):
         if road.contains(shapely.Point(np.array(foot.coords[0]) + 0.05 * out)):
             out = -out
         h = float(_curb_height(found, np.array(foot.coords))[0])
-        placed.append(Ramp(a["UNITID"], foot.coords[0], tuple(out), a["RAMP_WIDTH"] * INCH, h, 0.0, 0.0, ""))
+        # The way the city says it faces, and where a line that way through the city's point meets the curb.
+        way = np.sum([COMPASS[c] for c in a["DIRECTION"].strip()], axis=0, dtype=float)
+        way /= np.linalg.norm(way)
+        at = np.array(p.coords[0])
+        there = shapely.LineString([at - RAMP_REACH * way, at + RAMP_REACH * way]).intersection(road.boundary)
+        there = min((q.coords[0] for q in shapely.get_parts(there) if not q.is_empty), key=lambda q: np.linalg.norm(q - at), default=foot.coords[0])
+        placed.append(Ramp(a["UNITID"], foot.coords[0], tuple(out), a["RAMP_WIDTH"] * INCH, h, 0.0, 0.0, "", other=(there, tuple(-way)),
+                           city_off=round(float(np.degrees(np.arccos(np.clip(-way @ out, -1, 1)))))))
     return placed, listed
 
 
@@ -237,7 +260,8 @@ def _planes(tree, points, z, nodes):
 def _fit_ramp(r, road_level, plain, surface):
     """Run and slope from the road to the ground that is there, or None and a reason.
 
-    The shortest run within the city's 8.3%; on a hill that no run can meet, the flattest one.
+    The run whose slope is nearest to the raw points', if they decided. Else the shortest within the city's
+    8.3%; on a hill that no run can meet, the flattest one.
     """
     out, foot = np.array(r.out), np.array(r.point)
     low = road_level((foot - 2 * CELL * out)[::-1])[0]
@@ -254,6 +278,9 @@ def _fit_ramp(r, road_level, plain, surface):
     if not ok.any():
         return None, "no room for half a metre of landing on pavement that is not too steep"
     good = np.flatnonzero(ok & (np.abs(slopes) <= RAMP_SLOPE))
+    if r.source == "LiDAR":  # as long as the points say
+        short = np.flatnonzero(ok & (runs <= RAMP_RUNS[1] + 1e-9))
+        good = short[[np.abs(slopes[short] - r.lidar_slope).argmin()]] if len(short) else good
     i = good[0] if len(good) else np.flatnonzero(ok)[np.abs(slopes[ok]).argmin()]
     if abs(slopes[i]) > RAMP_TOO_STEEP:
         return None, f"the ground rises {slopes[i]:.0%} there"
@@ -261,19 +288,63 @@ def _fit_ramp(r, road_level, plain, surface):
     return r._replace(run=float(runs[i]), slope=float(slopes[i]), note=note), ""
 
 
-def _raw_slope(r, ground):
-    """Slope of a plane through the raw points on and beside the ramp, up from the road, with its standard error."""
-    out = np.array(r.out)
-    d = ground[:, :2] - r.point
-    t, side = d @ out, d @ [-out[1], out[0]]
-    m = (t > 0) & (t < 1.2) & (np.abs(side) < 1.2)
-    if m.sum() < 6:
-        return dict(lidar_points=int(m.sum()), lidar_slope=None, lidar_slope_error=None)
-    a = np.column_stack([t[m], side[m], np.ones(m.sum())])
-    fit = np.linalg.lstsq(a, ground[m, 2], rcond=None)[0]
-    spread = ((ground[m, 2] - a @ fit) ** 2).sum() / (m.sum() - 3)
-    return dict(lidar_points=int(m.sum()), lidar_slope=round(float(fit[0]), 3),
-                lidar_slope_error=round(float(np.sqrt(spread * np.linalg.inv(a.T @ a)[0, 0])), 3))
+def _face(r, points, kind):
+    """The ramp turned square to the curb or as the city says, whichever the raw points fit better.
+
+    Road, sidewalk and ramp are fitted together, once for each direction. The ramp is estimated, and stays
+    square to the curb, if the points cannot tell the two apart or look like no ramp.
+    """
+    ours = (r.point, r.out)
+    near = np.isin(kind, [ROAD, CURB, SIDEWALK, RAMP, VERGE]) & (np.linalg.norm(points[:, :2] - r.point, axis=1) < RAMP_FIT)
+    points, on_road = points[near, :3], kind[near] == ROAD
+    if min(on_road.sum(), (~on_road).sum()) < 8:
+        return r._replace(source="estimated", direction_note="too few points", lidar_points=len(points))
+    fits = [_ramp_shape(points, on_road, *way, r.width) for way in (ours, r.other or ours)]
+    best = int(fits[1][2] < fits[0][2])
+    spread = max(1.0, fits[best][2] / len(points))
+    margin = abs(fits[0][2] - fits[1][2]) / spread
+    if spread > NO_RAMP:
+        best, note = 0, "the points behind it do not look like a ramp and a flat sidewalk"
+    elif margin < DECIDED:
+        best, note = 0, "the points cannot tell the city's direction from square to the curb"
+    else:
+        note = "the points fit " + ("the city's direction" if best else "square to the curb") + " better"
+    decided = spread <= NO_RAMP and margin >= DECIDED
+    (point, out), (slope, error, _) = (ours, r.other)[best], fits[best]
+    return r._replace(point=tuple(point), out=tuple(out), source="LiDAR" if decided else "estimated", faces="city" if best else "curb",
+                      direction_note=note, lidar_slope=slope, lidar_error=error, lidar_points=len(points), margin=margin)
+
+
+def _ramp_shape(points, on_road, foot, out, width):
+    """(slope, its standard error, misfit) of road, sidewalk and ramp fitted together to the points around a ramp.
+
+    Two planes, and between them a ramp that rises along `out` from the road until it meets the sidewalk, with
+    flares. The slope is the rise of that surface over the ramp's length. The misfit counts squares in units of POINT_NOISE.
+    """
+    d, out, z = points[:, :2] - foot, np.array(out), points[:, 2]
+    across = np.array([-out[1], out[0]])
+
+    def surface(q, d, on_road):
+        t = np.maximum(d @ out, 0)
+        ramp = q[0] + (d - t[:, None] * out) @ q[1:3] + q[6] * t + FLARE_SLOPE * np.maximum(np.abs(d @ across) - width / 2, 0)
+        return np.where(on_road, q[0] + d @ q[1:3], np.minimum(q[3] + d @ q[4:6], ramp))
+
+    def rise(q):
+        height, gain = q[3] - q[0], q[6] - out @ q[4:6]
+        run = np.clip(height / gain if height > 0 and gain > 1e-3 else 0, *RAMP_RUNS)
+        return (surface(q, run * out[None], np.zeros(1, bool))[0] - q[0]) / run
+
+    def miss(q):  # and a weak pull to the city's usual slope, for ramps that hardly show
+        return np.append((surface(q, d, on_road) - z) / POINT_NOISE, (q[6] - RAMP_SLOPE) / 0.15)
+
+    plane = lambda m: np.linalg.lstsq(np.column_stack([np.ones(m.sum()), d[m]]), z[m], rcond=None)[0]
+    road, walk = plane(on_road), plane(~on_road)
+    best = min((least_squares(miss, [*road, walk[0] + up, *walk[1:], slope], loss="soft_l1")
+                for slope in (0.0, 0.1, 0.25) for up in (0, 0.08)), key=lambda f: f.cost)
+    slope_by = np.array([(rise(best.x + e) - rise(best.x - e)) / 2e-4 for e in np.eye(7) * 1e-4])
+    spread = max(1.0, 2 * best.cost / len(z))
+    error = np.sqrt(slope_by @ np.linalg.pinv(best.jac.T @ best.jac) @ slope_by * spread)
+    return float(rise(best.x)), float(error), float(2 * best.cost)
 
 
 def _landing(S, x, z, r):
@@ -594,7 +665,9 @@ def build():
     road_level, plain = (RegularGridInterpolator((z, x), k, **grid) for k in (base, base + step))
     surface = RegularGridInterpolator((z, x), S, method="nearest", **grid)
     H, kept = base + step, []
+    kinds = _look(SimpleNamespace(S=S, x=x, z=z), ground[:, :2])  # before any ramp is drawn
     for candidate in ramps:
+        candidate = _face(candidate, ground, kinds)
         r, why = _fit_ramp(candidate, road_level, plain, surface)
         if r is None:
             listed.append(dict(id=candidate.id, why=why, x=round(candidate.point[0], 1), z=round(candidate.point[1], 1), mapped=True))
@@ -664,10 +737,15 @@ def build():
                                  "1.7 cm low and one of 20 cm about 2.2 cm low; not corrected (tests/curb_bias.py)"),
         "sidewalk": dict(source="City of Seattle widths, placed from the LiDAR curb", **count([w.spec.source for w in walks]),
                          not_a_sidewalk=len(found) - len(walks), error="unknown"),
-        "ramps": dict(source="City of Seattle points and widths; fitted to the ground, 8.3% where possible", measured=0,
-                      estimated=len(ramps), error="unknown", not_placed=listed,
+        "ramps": dict(source="City of Seattle points and widths. Where the raw points show a ramp and decide its direction, direction and "
+                      "slope are theirs (measured); else square to the curb, 8.3% where possible (estimated)",
+                      measured=sum(r.source == "LiDAR" for r in ramps), estimated=sum(r.source != "LiDAR" for r in ramps),
+                      error="lidar_slope_error, one standard error; on made-up ramps at this density slopes were off by 2.7 points (root mean square)", not_placed=listed,
                       placed=[dict(id=r.id, slope=round(r.slope, 3), run=round(r.run, 2), width=round(r.width, 2),
-                                   landing_m=round(r.landing, 2), note=r.note, **_raw_slope(r, ground)) for r in ramps]),
+                                   landing_m=round(r.landing, 2), note=r.note, source=r.source, faces=r.faces, direction_note=r.direction_note,
+                                   direction_margin=round(r.margin, 1), city_direction_off_deg=r.city_off,
+                                   lidar_slope=round(r.lidar_slope, 3), lidar_slope_error=round(r.lidar_error, 3),
+                                   lidar_points=r.lidar_points) for r in ramps]),
         "refused_pavement": dict(
             source=f"planned pavement steeper than {TOO_STEEP:.0%} or over {DISAGREE} m from two raw points; now YARD",
             area_m2={k: round(float((refused & (planned == c)).sum()) * CELL**2, 1)

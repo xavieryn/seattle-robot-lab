@@ -526,12 +526,72 @@ def test_corners_on_the_block(g):
     assert alone >= 10 and 0 < len(legal) < len(corners)
 
 
+def ramp_points(angle, density, noise, seed, slope=0.083, hill=(0.03, 0.05), curb=0.12, width=0.91):
+    """Points on a road (z > 0), a sidewalk behind a curb, and a ramp turned `angle` from square to the curb."""
+    r = np.random.default_rng(seed)
+    p = r.uniform(-3, 3, (r.poisson(36 * density), 2))
+    out, road = np.array([np.sin(np.radians(angle)), -np.cos(np.radians(angle))]), p @ hill
+    t, u = p @ out, np.abs(p @ [-out[1], out[0]])
+    ramp = road + slope * np.maximum(t, 0) + 0.10 * np.maximum(u - width / 2, 0)  # slope is on top of the hill's
+    z = np.where(p[:, 1] > 0, road, np.minimum(road + curb, ramp)) + r.normal(0, noise, len(p))
+    kind = np.where(p[:, 1] > 0, ROAD, SIDEWALK)
+    return np.column_stack([p, z]), kind, out, slope + out @ hill
+
+
+def faced(angle, other, **more):
+    points, kind, out, slope = ramp_points(angle, **more)
+    turned = np.array([np.sin(np.radians(other)), -np.cos(np.radians(other))])
+    r = ground.Ramp("R", (0.0, 0.0), (0.0, -1.0), 0.91, 0.12, 0.0, 0.0, "", other=((0.0, 0.0), tuple(turned)))
+    return ground._face(r, points, kind), out, slope
+
+
+@pytest.mark.parametrize("seed", range(8))
+def test_a_diagonal_ramp_is_recovered(seed):
+    r, out, slope = faced(45, 45, density=10, noise=0.015, seed=seed)
+    assert r.source == "LiDAR" and r.faces == "city"
+    assert np.degrees(np.arccos(np.clip(np.dot(r.out, out), -1, 1))) < 10
+    assert r.lidar_slope == pytest.approx(slope, abs=0.02) and r.lidar_error < 0.02
+
+
+@pytest.mark.parametrize("seed", range(4))
+def test_a_wrong_city_direction_is_not_believed(seed):
+    r, out, slope = faced(0, 45, density=10, noise=0.015, seed=seed)
+    assert r.source == "LiDAR" and r.faces == "curb" and r.out == (0.0, -1.0)
+    assert r.lidar_slope == pytest.approx(slope, abs=0.02)
+
+
+def test_with_few_points_it_says_so_rather_than_guess():
+    """At the density and noise of this LiDAR: often undecided, hardly ever wrong."""
+    made = [faced(45, 45, density=2.4, noise=0.02, seed=k)[0] for k in range(24)]
+    decided = [r for r in made if r.source == "LiDAR"]
+    assert sum(r.faces == "city" for r in decided) >= len(decided) - 1 and 4 <= len(decided) < 24
+    for r in made:
+        if r.source == "estimated":
+            assert r.out == (0.0, -1.0) and "cannot tell" in r.direction_note
+
+
+def test_points_that_are_no_ramp_are_not_called_one():
+    points, kind, _, _ = ramp_points(0, 10, 0.015, 1)
+    points[(points[:, 1] < -1.2) & (points[:, 0] > 0), 2] += 0.6  # a bank
+    r = ground._face(ground.Ramp("R", (0.0, 0.0), (0.0, -1.0), 0.91, 0.12, 0.0, 0.0, "", other=((0.0, 0.0), (0.7071, -0.7071))), points, kind)
+    assert r.source == "estimated" and "do not look like a ramp" in r.direction_note
+
+
 @pytest.mark.network
-def test_steep_ramps_are_checked_against_the_points(g):
+def test_every_ramp_says_where_its_direction_and_slope_come_from(g):
     placed = {r["id"]: r for r in g.manifest["ramps"]["placed"]}
-    for name in ("CBR-30664", "CBR-39234"):
-        r = placed[name]
-        assert r["lidar_points"] >= 6 and r["slope"] - r["lidar_slope"] > 2 * r["lidar_slope_error"], name
+    assert len(placed) == 13
+    for r in placed.values():
+        assert r["source"] in ("LiDAR", "estimated") and r["faces"] in ("curb", "city") and r["direction_note"]
+        assert np.isfinite([r["lidar_slope"], r["lidar_slope_error"], r["city_direction_off_deg"]]).all() and r["lidar_points"] > 20
+        if r["source"] == "LiDAR":
+            assert r["run"] <= 2.0  # not stretched across the sidewalk to get the slope
+            assert abs(r["slope"] - r["lidar_slope"]) < max(0.03, 2 * r["lidar_slope_error"]), r
+    told = g.manifest["ramps"]
+    assert told["measured"] == sum(r["source"] == "LiDAR" for r in placed.values()) and told["measured"] + told["estimated"] == 13
+    off = placed["CBR-41276"]
+    assert off["city_direction_off_deg"] > 120 and off["faces"] == "curb" and off["source"] == "LiDAR"
+    assert all(placed[k]["source"] == "estimated" for k in ("CBR-30664", "CBR-39234"))  # a bank stands behind both
 
 
 @pytest.mark.network

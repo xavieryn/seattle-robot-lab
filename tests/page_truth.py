@@ -124,6 +124,16 @@ for t in trees:
         foot = float(H[at((q.x, q.y))])
         out["trees"].append(dict(at=[q.x, q.y, foot - low], top=tree_top(near[:, 2], foot) - low, crown=t["crown_m"]))
 
+# The middle of each ramp on the saved grid, by the ramp cells nearest to the city's point
+out["ramps"] = []
+placed = json.loads((ROOT / "build/manifest.json").read_text())["ramps"]["placed"]
+i, j = np.nonzero(S == ground.RAMP)
+for q in fetch.layer("ramps"):
+    if q["attributes"]["UNITID"] in {k["id"] for k in placed}:
+        k = np.argsort(np.hypot(x[j] - q["geometry"].x, z[i] - q["geometry"].y))[:60]
+        c = k[len(k) // 2]
+        out["ramps"].append(dict(id=q["attributes"]["UNITID"], at=[float(x[j[c]]), float(z[i[c]]), float(H[i[c], j[c]]) - low]))
+
 # Open ground inside a building's outline, a little away from its walls
 low_ground = SimpleNamespace(H=H, S=S, x=x, z=z)
 houses = things.buildings(fetch.layer("buildings"), fetch.lidar(), low_ground)

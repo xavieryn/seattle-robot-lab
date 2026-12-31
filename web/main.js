@@ -249,12 +249,16 @@ async function start() {
     }
     return false;
   }
+  function aboutRamp(p) {
+    const r = meta.ramps.reduce((a, b) => Math.hypot(b.x - p[0], b.z - p[1]) < Math.hypot(a.x - p[0], a.z - p[1]) ? b : a), pc = v => `${(v * 100).toFixed(1)}%`;
+    return `Ramp ${r.id}, drawn ${pc(r.slope)} steep, ${r.source === 'LiDAR' ? 'from laser points' : 'an estimate'}: ${r.why}. The points alone give ${pc(r.lidar_slope)}, give or take ${pc(r.lidar_slope_error)}. `;
+  }
   function pick(px, py) {
     if (state.measure !== 'on' && !['curbs', 'network'].includes(state.overlay)) return;
     const p = hit(px, py); if (p === 'building') { ui.say.textContent = 'That is a building. Click the ground to measure.'; return; } if (!p) { ui.say.textContent = 'There is no data outside the block.'; return; }
     if (!first && describe(p)) return;
     if (state.measure !== 'on') return;
-    if (!first) { clear(pins); pin(p); first = p; const q = Q[at(...p)]; ui.say.replaceChildren(make('b', { textContent: `On the ${SURFACES[S[at(...p)]]}` }), `${q === MEASURED ? 'measured' : q === MODELLED ? 'modelled beside a curb' : 'estimated'}, ${metres(lowest + up(...p), 1)} above sea level. Click a second point.`); }
+    if (!first) { clear(pins); pin(p); first = p; const q = Q[at(...p)]; ui.say.replaceChildren(make('b', { textContent: `On the ${SURFACES[S[at(...p)]]}` }), `${q === MEASURED ? 'measured' : q === MODELLED ? 'modelled beside a curb' : 'estimated'}, ${metres(lowest + up(...p), 1)} above sea level. ${S[at(...p)] === RAMP ? aboutRamp(p) : ''}Click a second point.`); }
     else { pin(p, first); measure(first, p); first = null; }
     redraw();
   }

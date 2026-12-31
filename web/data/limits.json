@@ -1,5 +1,5 @@
 {
- "version": "46494083da5de0b3",
+ "version": "3a9460461dff2774",
  "items": [
   {
    "id": "facades",
@@ -30,8 +30,8 @@
   },
   {
    "id": "ramps",
-   "title": "Ramps are drawn, not measured",
-   "text": "13 ramps stand at the city's points, fitted to the ground, with short landings we drew. 4 could not be placed. Steeper than the city's 8.3%: CBR-30664 (24%), CBR-39234 (25%). Those are probably wrong: a plane through the laser points there rises 9% (give or take 4%) and 3% (give or take 2%). The city says they face the corner at an angle; ours face straight across the street."
+   "title": "Most ramps are drawn, not measured",
+   "text": "13 ramps stand at the city's points, with short landings we drew. For 3 the laser points show which way the ramp faces, square to the curb, and how steep it is; for the others they cannot, so those are estimates: square to the curb, though the city often says at an angle, and 8.3% steep or less where the hill allows. 4 could not be placed. Steeper than the city's 8.3%: CBR-30664 (24%), CBR-39234 (25%). Those two are doubtful: a bank stands behind them, and the points there do not look like a ramp."
   },
   {
    "id": "ground",

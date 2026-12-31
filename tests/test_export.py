@@ -214,6 +214,10 @@ def test_page_facts(g, real, written):
     assert "2021-04-13" in next(c["date"] for c in meta["credits"] if c["name"] == "USGS 3DEP")
     assert set(meta["errors"]["rise_m"]) == {"road", "sidewalk", "verge"}
     assert meta["errors"]["rise_m"]["road"] == g.manifest["elevation"]["error"]["road"]["held_out"]["p95"]
+    ramps = {r["id"]: r for r in g.manifest["ramps"]["placed"]}
+    assert len(meta["ramps"]) == len(ramps)
+    for r in meta["ramps"]:
+        assert (r["slope"], r["source"], r["lidar_slope_error"]) == tuple(ramps[r["id"]][k] for k in ("slope", "source", "lidar_slope_error"))
     edge = meta["errors"]["edge_m"]
     assert 0.2 < edge["median"] < 0.5 and 0.8 < edge["worst"] < 1.3 and edge["curbs"] == sum(c.placed == "LiDAR" for c in g.curbs)
     assert {"City of Seattle", "USGS 3DEP"} <= {c["name"] for c in meta["credits"]}
