@@ -16,10 +16,10 @@ A delivery-robot simulator on one real, hilly Seattle neighborhood, at real scal
 The page in `web/` works without internet and without a build step:
 
 ```
-- Winter is 2 cm of snow by default (a setting from 0 to 10 cm), with about half the sidewalks and roads salted. The salted share is a guess.
+python3 -m http.server -d web
 ```
 
-Then open http://localhost:8000. Click two points to measure; "Not real here" lists what is estimated, missing or doubtful.
+Then open http://localhost:8000. Click two points to measure; "Not real here" lists what is estimated, missing or doubtful. Winter is 2 cm of snow by default (a setting from 0 to 10 cm), with about half the sidewalks and roads salted. The salted share is a guess.
 
 To make its data again from the public sources: `uv run python -m seattle.export`. Tests: `uv run pytest` (made-up streets), `uv run pytest -m network` (the real block, slower), and `node tests/page.mjs` for the page (Node 22 and Chrome; run the export first).
 
