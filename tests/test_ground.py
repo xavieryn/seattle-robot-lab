@@ -5,9 +5,10 @@ import numpy as np
 import pytest
 import shapely
 from scipy.ndimage import median_filter
+from scipy.spatial import cKDTree
 
 from seattle import fetch, frame, ground
-from seattle.ground import BUILDING, CURB, RAMP, ROAD, SIDEWALK, YARD, sidewalk
+from seattle.ground import BUILDING, CURB, RAMP, ROAD, SIDEWALK, VERGE, YARD, sidewalk
 
 USGS = json.loads((Path(__file__).parent / "fixtures" / "lidar_reference.json").read_text())["heights"]
 
@@ -51,28 +52,44 @@ def test_grid(g):
 
 
 @pytest.mark.network
-def test_curb_is_a_clean_step(g):
+def test_grid_step_is_the_recorded_height(g):
     seen = 0
-    for curb in g.curbs:
-        if curb.source != "measured":
-            continue  # beside a bank the reading also holds 0.2 m of bank
-        road, walk = across(g, curb, 0.1)
+    for curb in g.curbs:  # estimated ones too: the grid must hold what the list says
+        road, walk = across(g, curb, 0.06)
         if len(road) >= 10:
             seen += 1
             step = np.median(g.H[at(g, walk)] - g.H[at(g, road)])
-            assert abs(step - curb.height) < 0.02, (curb.street_id, curb.side)
-    assert seen >= 8
+            assert abs(step - curb.height) < 0.02, (curb.street_id, curb.side, step)
+    assert seen >= 18
+
+
+@pytest.fixture(scope="module")
+def raw(g):
+    p = fetch.lidar()
+    p = p[p[:, 3] == 2]
+    return p[inside(g, p[:, :2], 0.1)]
 
 
 @pytest.mark.network
-def test_ramp_has_no_step(g):
+def test_ramps_fit_the_ground(g, raw):
     assert len(g.ramps) >= 8
+    recorded = {r["id"]: r for r in g.manifest["ramps"]["placed"]}
     for r in g.ramps:
-        t = np.arange(-0.5, r.run + 0.3, 0.05)[:, None]
-        cells = at(g, np.array(r.point) + t * np.array(r.out))
-        h = g.H[cells][~np.isin(g.S[cells], [YARD, BUILDING])]  # not the wall of a yard behind the sidewalk
+        foot, out = np.array(r.point), np.array(r.out)
+        cells = at(g, foot + np.arange(-0.5, r.run + 0.3, 0.05)[:, None] * out)
+        h = g.H[cells][~np.isin(g.S[cells], [YARD, BUILDING])]
         assert len(h) * 0.05 > r.run
         assert np.abs(h[2:] - h[:-2]).max() < 0.03, r.id  # 0.10 m apart
+        ends = g.H[at(g, foot + np.array([[0.05], [r.run - 0.05]]) * out)]
+        slope = (ends[1] - ends[0]) / (r.run - 0.1) if r.run > 0.4 else recorded[r.id]["slope"]
+        assert abs(recorded[r.id]["slope"] - slope) < 0.02, r.id
+        # The city's maximum, unless the ramp has already used all the length there is.
+        assert slope < 0.09 or r.run > 4.55 or recorded[r.id]["note"], r.id
+        near = raw[np.hypot(*(raw[:, :2] - foot - (r.run + 0.3) * out).T) < 0.8]
+        i = at(g, near[:, :2])
+        near, i = near[np.isin(g.S[i], [SIDEWALK, VERGE])], tuple(k[np.isin(g.S[i], [SIDEWALK, VERGE])] for k in i)
+        if len(near) >= 3:
+            assert abs(np.median(near[:, 2] - g.H[i])) < 0.06, r.id
 
 
 @pytest.mark.network
@@ -146,10 +163,73 @@ def test_every_city_ramp_is_used_or_listed(g):
 
 
 @pytest.mark.network
-def test_walls_are_few_and_real(g):
-    # Ward Upper St: raw points go from 94.9 m to 98.5 m within a metre at (164.9, 8.9).
-    assert 0 < g.manifest["walls"]["area_m2"] < 30
-    assert (g.S[at(g, [[165.0, y] for y in np.arange(8.2, 9.4, 0.05)])] == YARD).any()
+def test_measured_cells_agree_with_the_points(g, raw):
+    i = at(g, raw[:, :2])
+    gap = np.abs(g.H[i] - raw[:, 2])
+    clear = np.ones(len(raw), bool)
+    for c in g.curbs:  # points on a step may belong to either side
+        clear &= shapely.distance(c.line, shapely.points(raw[:, :2])) > 0.5
+    for surface in (ROAD, SIDEWALK, VERGE):
+        m = g.M[i] & (g.S[i] == surface) & clear
+        assert np.percentile(gap[m], 99) < 0.15 and gap[m].max() < 0.6, surface
+
+
+@pytest.mark.network
+def test_no_wall_or_bank_is_pavement(g):
+    rise = np.maximum(np.abs(g.H[:, 10:] - g.H[:, :-10])[5:-5], np.abs(g.H[10:] - g.H[:-10])[:, 5:-5]) / 0.5
+    smooth = np.isin(g.S, [ROAD, SIDEWALK])
+    smooth = np.lib.stride_tricks.sliding_window_view(smooth, (11, 11))[: rise.shape[0], : rise.shape[1]].all((2, 3))
+    assert (rise[:3190, :3190][smooth] > 0.45).mean() < 1e-4
+
+
+@pytest.mark.network
+def test_measured_needs_three_points_within_a_metre(g, raw):
+    r = np.random.default_rng(0)
+    i, j = r.integers(100, 3100, (2, 60000))
+    m = g.M[i, j]
+    third = cKDTree(raw[:, :2]).query(np.column_stack([g.x[j[m]], g.z[i[m]]]), k=3)[0][:, 2]
+    assert (third > 1.1).mean() < 0.002
+
+
+@pytest.mark.network
+def test_nothing_beside_an_estimated_curb_is_measured(g):
+    seen = 0
+    for c in g.curbs:
+        if c.source == "estimated":
+            for reach in (0.3, 0.6, 0.8):
+                _, walk = across(g, c, reach)
+                seen += len(walk)
+                assert not g.M[at(g, walk)].any(), (c.street_id, c.side)
+    assert seen > 500
+
+
+@pytest.mark.network
+def test_sidewalks_have_their_width_on_the_grid(g):
+    seen = 0
+    for w in g.walks:
+        line, d = g.streets[w.street_id], np.arange(0, 12, 0.05)
+        widths = []
+        for s in np.arange(15, line.length - 15, 1.0):
+            a, b = (np.array(line.interpolate(s + e).coords[0]) for e in (-0.1, 0.1))
+            out = np.array([-(b - a)[1], (b - a)[0]]) / np.linalg.norm(b - a) * w.side
+            p = (a + b) / 2 + d[:, None] * out
+            if inside(g, p).all():
+                widths.append((g.S[at(g, p)] == SIDEWALK).sum() * 0.05)
+        if len(widths) >= 10:
+            seen += 1
+            assert np.percentile(widths, 75) == pytest.approx(w.spec.width, abs=0.1), (w.street_id, w.side)
+    assert seen >= 8
+
+
+@pytest.mark.network
+def test_buildings_win_over_sidewalks(g):
+    for b in fetch.layer("buildings"):
+        c = np.array(b["geometry"].representative_point().coords)
+        if inside(g, c).all():
+            assert g.S[at(g, c)] == BUILDING
+    walls = shapely.union_all([b["geometry"].buffer(-0.1) for b in fetch.layer("buildings")])
+    i, j = np.nonzero(np.isin(g.S, [SIDEWALK, RAMP]))
+    assert not shapely.contains_xy(walls, g.x[j], g.z[i]).any()
 
 
 @pytest.mark.network
@@ -157,5 +237,7 @@ def test_manifest(g):
     for kind in ("elevation", "curb_height", "sidewalk", "ramps"):
         assert {"source", "measured", "estimated", "error"} <= set(g.manifest[kind])
     assert g.manifest["curb_height"]["measured"] + g.manifest["curb_height"]["estimated"] == 28
+    assert {"road", "sidewalk", "verge"} == set(g.manifest["elevation"]["error"])
+    assert all({"points", "median", "p95", "worst"} <= set(e) for e in g.manifest["elevation"]["error"].values())
     for row in g.manifest["street_slope"]["segments"]:
         assert row["city"] is None or abs(row["ground"] - row["city"]) <= 4 or row["note"]

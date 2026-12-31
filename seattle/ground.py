@@ -11,7 +11,7 @@ from typing import NamedTuple
 import numpy as np
 import shapely
 from scipy.interpolate import LinearNDInterpolator, RegularGridInterpolator
-from scipy.ndimage import distance_transform_edt
+from scipy.ndimage import distance_transform_edt, uniform_filter
 from scipy.spatial import cKDTree
 
 from seattle import curbs, fetch, frame
@@ -29,8 +29,9 @@ CORNER_RADIUS = 3.0  # metres, assumed
 FADE = 4.0, 8.0  # metres past the curb over which its step fades from the bookkeeping
 RAMP_SLOPE, RAMP_LONGEST, FLARE_SLOPE = 0.083, 4.6, 0.10
 RAMP_REACH = 3.0
-RAMP_TOO_STEEP = 0.30  # ground and ramp together; steeper is a wall or a wrong place
-WALL_SLOPE, WALL_RISE = 1.0, 1.0  # pavement at over 45 degrees where raw points within 1 m differ by over 1 m
+RAMP_TOO_STEEP = 0.30  # the city's 8.3% on top of the steepest street here, 22%
+TOO_STEEP = 0.40  # pavement over half a metre; Seattle's steepest streets are about 26%
+DISAGREE = 0.15  # metres between the surface and the raw points near it
 BUILD = Path(__file__).resolve().parent.parent / "build"
 
 
@@ -55,6 +56,8 @@ class Ramp(NamedTuple):
     width: float
     height: float
     run: float
+    slope: float  # as built, rise over run
+    note: str
 
 
 @dataclass
@@ -147,8 +150,7 @@ def _place_ramps(city, road, walks, found):
         if road.contains(shapely.Point(np.array(foot.coords[0]) + 0.05 * out)):
             out = -out
         h = float(_curb_height(found, np.array(foot.coords))[0])
-        placed.append(Ramp(a["UNITID"], foot.coords[0], tuple(out), a["RAMP_WIDTH"] * INCH, h,
-                           min(max(h / RAMP_SLOPE, CELL), RAMP_LONGEST)))
+        placed.append(Ramp(a["UNITID"], foot.coords[0], tuple(out), a["RAMP_WIDTH"] * INCH, h, 0.0, 0.0, ""))
     return placed, listed
 
 
@@ -173,6 +175,33 @@ def _smooth(points, z, nodes):
     lost = np.isnan(height)  # beyond the outermost good nodes
     height[lost] = height[~lost][cKDTree(nodes[~lost]).query(nodes[lost])[1]] if lost.any() else 0
     return height
+
+
+def _fit_ramp(r, road_level, plain, surface):
+    """Run and slope from the road to the ground that is there, or None and a reason.
+
+    The shortest run within the city's 8.3%; on a hill that no run can meet, the flattest one.
+    """
+    out, foot = np.array(r.out), np.array(r.point)
+    low = road_level((foot - 2 * CELL * out)[::-1])[0]
+    runs = np.arange(0.3, RAMP_LONGEST + 0.01, CELL)
+    line = foot + np.arange(0.3, RAMP_LONGEST + 0.51, CELL)[:, None] * out
+    walkable = np.isin(surface((line)[:, ::-1]), [SIDEWALK, VERGE, CURB])
+    height = plain(line[:, ::-1])
+    room = walkable.argmin() if not walkable.all() else len(walkable)
+    half = round(0.5 / CELL)  # to stand on at the top
+    slopes = (height[: len(runs)] - low) / runs
+    landing = np.array([np.abs(np.diff(height[i : i + half : 2])).max() / (2 * CELL) if i + half <= room else np.inf
+                        for i in range(len(runs))])
+    ok = landing <= RAMP_TOO_STEEP
+    if not ok.any():
+        return None, "no room for half a metre of landing on pavement that is not too steep"
+    good = np.flatnonzero(ok & (np.abs(slopes) <= RAMP_SLOPE))
+    i = good[0] if len(good) else np.flatnonzero(ok)[np.abs(slopes[ok]).argmin()]
+    if abs(slopes[i]) > RAMP_TOO_STEEP:
+        return None, f"the ground rises {slopes[i]:.0%} there"
+    note = "" if len(good) else f"steeper than the city's 8.3%: the hill leaves nothing flatter within {RAMP_LONGEST} m"
+    return r._replace(run=float(runs[i]), slope=float(slopes[i]), note=note), ""
 
 
 def _cells(shape, X, Z):
@@ -223,12 +252,11 @@ def build():
     x, z = x0 + (np.arange(n) + 0.5) * CELL, z0 + (np.arange(n) + 0.5) * CELL
     X, Z = np.meshgrid(x, z)
 
-    # Points with the curb steps taken off, without those that straddle a step or lie on a ramp.
+    # Points with the curb steps taken off, without those that straddle a step.
     p = ground[(ground[:, 0] > x0 - 8) & (ground[:, 0] < x1 + 8) & (ground[:, 1] > z0 - 8) & (ground[:, 1] < z1 + 8)]
     xy = shapely.points(p[:, :2])
     past, on_road = shapely.distance(road.boundary, xy), _cells(road, p[:, 0], p[:, 1])
-    ramp_area = shapely.union_all([shapely.Point(r.point).buffer(max(r.run, r.width)) for r in ramps])
-    use = (past > curbs.MIXED) & (shapely.distance(ramp_area, xy) > 0)
+    use = past > curbs.MIXED
     level = p[:, 2] - np.where(on_road, 0, _curb_height(found, p[:, :2]) * _fade(past))
     nx, nz = (np.arange(a - NODE, b + 1.5 * NODE, NODE) for a, b in ((x0, x1), (z0, z1)))
     NX, NZ = np.meshgrid(nx, nz)
@@ -247,9 +275,10 @@ def build():
     is_road = _cells(road, X, Z)
     S = np.full((n, n), YARD, np.uint8)
     S[_cells(strips, X, Z)] = VERGE
-    S[_cells(shapely.union_all([b["geometry"] for b in fetch.layer("buildings")]), X, Z)] = BUILDING
     S[_cells(shapely.union_all([w.shape for w in walks]), X, Z)] = SIDEWALK
-    past_road = distance_transform_edt(~is_road) * CELL - CELL / 2
+    S[_cells(shapely.union_all([b["geometry"] for b in fetch.layer("buildings")]), X, Z)] = BUILDING
+    past_road, nearest = distance_transform_edt(~is_road, return_indices=True)
+    past_road = past_road * CELL - CELL / 2
     S[(past_road <= CURB_TOP) & ~is_road] = CURB
     S[is_road] = ROAD
 
@@ -257,53 +286,74 @@ def build():
     step[is_road] = 0
     base = np.where(np.isin(S, [YARD, BUILDING]), fine(smooth), fine(smooth_paved))
     plain = RegularGridInterpolator((z, x), base + step, bounds_error=False, fill_value=None)
-    road_level = RegularGridInterpolator((z, x), base, bounds_error=False, fill_value=None)
+    # The curb is level across its top and stands its height above the road beside it. Behind it, up to
+    # where points were used, the surface goes back to the ground.
+    back = np.clip((past_road - CURB_TOP) / (curbs.MIXED - CURB_TOP), 0, 1)
+    beside_road = ~is_road & (back < 1)
+    base[beside_road] = (back * base + (1 - back) * base[tuple(nearest)])[beside_road]
+
+    # What cannot be walked or driven, whatever the plan says: walls and banks, and cells that
+    # miss the raw points around them.
+    clear = p[past > curbs.MIXED]
+    top = RegularGridInterpolator((z, x), base + step, bounds_error=False)(clear[:, [1, 0]])
+    clear, miss = clear[np.isfinite(top)], (clear[:, 2] - top)[np.isfinite(top)]
+    around = [np.sort(np.abs(miss[i]))[::-1] for i in cKDTree(clear[:, :2]).query_ball_point(nodes, 0.5)]
+    worst, second = (np.array([m[k] if len(m) > k else 0.0 for m in around]) for k in (0, 1))
+    lean = base[::2, ::2]
+    lean = np.hypot(*(uniform_filter(k, 5) for k in np.gradient(lean, 2 * CELL)))
+    steep = np.kron(lean, np.ones((2, 2))) > TOO_STEEP
+    wrong = fine(second) > DISAGREE  # two points, so that one shrub does not close a road
+    is_pavement = np.isin(S, [ROAD, SIDEWALK, CURB])
+    refused = is_pavement & (steep | wrong)
+    planned = S.copy()
+    S[refused] = YARD
+
+    grid = dict(bounds_error=False, fill_value=None)
+    road_level, plain = (RegularGridInterpolator((z, x), k, **grid) for k in (base, base + step))
+    surface = RegularGridInterpolator((z, x), S, method="nearest", **grid)
     H, kept = base + step, []
-    for r in ramps:
-        out, foot = np.array(r.out), np.array(r.point)
-        # Up the ramp and over half a metre to stand on.
-        low = road_level((foot - 2 * CELL * out)[::-1])[0]
-        top = plain((foot + np.arange(r.run, r.run + 0.51, 2 * CELL)[:, None] * out)[:, ::-1])
-        slopes = abs(top[0] - low) / r.run, np.abs(np.diff(top)).max() / (2 * CELL)
-        if max(slopes) > RAMP_TOO_STEEP:
-            listed.append(dict(id=r.id, why=f"ground there is too steep: ramp {slopes[0]:.0%}, landing {slopes[1]:.0%}"))
+    for candidate in ramps:
+        r, why = _fit_ramp(candidate, road_level, plain, surface)
+        if r is None:
+            listed.append(dict(id=candidate.id, why=why))
             continue
         kept.append(r)
+        out, foot = np.array(r.out), np.array(r.point)
         dx, dz = X - foot[0], Z - foot[1]
         t, side = dx * out[0] + dz * out[1], np.abs(dz * out[0] - dx * out[1]) - r.width / 2
-        here = ~is_road & (np.hypot(dx, dz) < RAMP_LONGEST + r.width)
-        core = here & (side <= 0) & (t <= r.run)
-        flare = here & (side > 0) & (t <= r.run) & (S != RAMP)
-        H[flare] = np.minimum(H, base + np.minimum(step, np.maximum(t, 0) * r.height / r.run + side * FLARE_SLOPE))[flare]
+        here = np.isin(S, [CURB, SIDEWALK, VERGE]) & (np.hypot(dx, dz) < RAMP_LONGEST + r.width) & (t <= r.run)
+        core, flare = here & (side <= 0), here & (side > 0)
+        H[flare] = np.minimum(H, base + np.maximum(t, 0) * r.height / r.run + side * FLARE_SLOPE)[flare]
         # A built ramp is flat from the gutter to the sidewalk, whatever the ground did before.
-        T, at = np.clip(t[core], 0, r.run)[:, None], np.column_stack([X[core], Z[core]])
-        ends = [read((at + (goal - t[core][:, None]) * out)[:, ::-1]) for read, goal in ((road_level, 0), (plain, r.run))]
-        H[core] = ends[0] + (ends[1] - ends[0]) * T[:, 0] / r.run
+        T, at = np.clip(t[core], 0, r.run), np.column_stack([X[core], Z[core]])
+        low, high = (read((at + (goal - t[core][:, None]) * out)[:, ::-1]) for read, goal in ((road_level, 0), (plain, r.run)))
+        H[core] = low + (high - low) * T / r.run
         S[core] = RAMP
     ramps = kept
-
-    raw = cKDTree(p[:, :2]).query_ball_point(nodes, 1.0)
-    rise = np.array([np.ptp(p[i, 2]) if i else 0.0 for i in raw])
-    steep = np.hypot(*np.gradient(base, CELL)) > WALL_SLOPE
-    wall = steep & (fine(rise) > WALL_RISE) & np.isin(S, [ROAD, SIDEWALK, VERGE, CURB])
-    S[wall] = YARD
     H = H.astype(np.float32)
 
     guessed = shapely.union_all([c.line for c in found if c.source == "estimated"])
-    M = (fine(near) <= SUPPORT) & ~np.isin(S, [BUILDING, RAMP]) & ~wall
+    M = (fine(near) <= SUPPORT) & ~np.isin(S, [BUILDING, RAMP]) & ~refused & (fine(worst) <= DISAGREE)
     beside = np.flatnonzero((past_road <= 1) & ~is_road & M)
     M.flat[beside[shapely.dwithin(guessed, shapely.points(X.flat[beside], Z.flat[beside]), 1.0)]] = False
 
     count = lambda items: dict(measured=sum(i == "measured" for i in items), estimated=sum(i == "estimated" for i in items))
     slopes = _slopes(H, x, z, streets, ground)
-    residual = np.abs(RegularGridInterpolator((z, x), H, bounds_error=False)(p[on_road][:, [1, 0]]) - p[on_road, 2])
+    residual = np.abs(RegularGridInterpolator((z, x), H, bounds_error=False)(clear[:, [1, 0]]) - clear[:, 2])
+    cell = tuple(np.clip(((clear[:, k] - v[0]) / CELL).round().astype(int), 0, n - 1) for k, v in ((1, z), (0, x)))
+    errors = {}
+    for name, code in (("road", ROAD), ("sidewalk", SIDEWALK), ("verge", VERGE)):
+        planned_here, used = residual[planned[cell] == code], residual[(S[cell] == code) & M[cell]]
+        errors[name] = dict(points=len(used), median=round(float(np.median(used)), 3),
+                            p95=round(float(np.percentile(used, 95)), 3), worst=round(float(used.max()), 3),
+                            worst_before_cells_were_refused=round(float(planned_here.max()), 3))
     measured = [c for c in found if c.source == "measured"]
     names = "ROAD CURB SIDEWALK RAMP VERGE YARD BUILDING".split()
     manifest = {
         "elevation": dict(source="USGS 3DEP LiDAR, King County 2021", unit="cells of 0.05 m", measured=int(M.sum()),
                           estimated=int((~M).sum()),
-                          error=f"median {np.nanmedian(residual):.3f} m, 95% under {np.nanpercentile(residual, 95):.3f} m: "
-                                "distance of road points from the surface made from them"),
+                          error=errors, error_unit="metres between raw ground points and measured cells, over 0.5 m "
+                          "from curbs; the surface was made from these same points"),
         "surface": dict(source="curbs from LiDAR, attributes from City of Seattle",
                         cells={k: dict(all=int((S == i).sum()), elevation_measured=int((M & (S == i)).sum()))
                                for i, k in enumerate(names)}),
@@ -312,10 +362,14 @@ def build():
                                   "measured repeat within 0.05 m between halves; true error unknown"),
         "sidewalk": dict(source="City of Seattle widths, placed from the LiDAR curb", **count([w.spec.source for w in walks]),
                          not_a_sidewalk=len(found) - len(walks), error="unknown"),
-        "ramps": dict(source="City of Seattle points and widths; run from curb height at 8.3%", measured=0,
-                      estimated=len(ramps), error="unknown", not_placed=listed),
-        "walls": dict(source="LiDAR points over 1 m apart in height within 1 m, on what should be pavement",
-                      cells=int(wall.sum()), area_m2=round(float(wall.sum()) * CELL**2, 1), surface="YARD, not measured"),
+        "ramps": dict(source="City of Seattle points and widths; fitted to the ground, 8.3% where possible", measured=0,
+                      estimated=len(ramps), error="unknown", not_placed=listed,
+                      placed=[dict(id=r.id, slope=round(r.slope, 3), run=round(r.run, 2), width=round(r.width, 2),
+                                   note=r.note) for r in ramps]),
+        "refused_pavement": dict(
+            source=f"planned pavement steeper than {TOO_STEEP:.0%} or over {DISAGREE} m from two raw points; now YARD",
+            area_m2={k: round(float((refused & (planned == c)).sum()) * CELL**2, 1)
+                     for k, c in (("road", ROAD), ("sidewalk", SIDEWALK), ("curb", CURB))}),
         "corners": dict(source=f"assumed radius {CORNER_RADIUS} m"),
         "street_slope": dict(source="this ground, against LiDAR points and the city field (a check, not truth)", segments=slopes),
     }

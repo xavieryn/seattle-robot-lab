@@ -26,6 +26,37 @@ def ring(x0, y0, x1, y1):
     return [[E + x0, N + y0], [E + x0, N + y1], [E + x1, N + y1], [E + x1, N + y0], [E + x0, N + y0]]
 
 
+@pytest.fixture(autouse=True)
+def no_count_request(request, monkeypatch):
+    """Offline tests answer page requests only; the count check has its own tests."""
+    if not request.node.get_closest_marker("network") and "server_count" not in request.fixturenames:
+        monkeypatch.setattr(fetch, "_check_count", lambda *a: None)
+
+
+@pytest.fixture
+def server_count(monkeypatch):
+    """One page of three trees from a server that says it holds `said`."""
+    def start(said, more=False, features=(1, 2, 3)):
+        def answer(url):
+            if "returnCountOnly=true" in url:
+                return json.dumps({"count": said}).encode()
+            first = "resultOffset=0" in url
+            return reply([tree(i) for i in features] if first else [], more=more)
+        monkeypatch.setattr(fetch, "_open", answer)
+    return start
+
+
+def test_count_is_checked_with_the_server(tmp_path, server_count):
+    server_count(3)
+    assert len(fetch.layer("trees", cache=tmp_path)) == 3
+    for said, more in ((4, False), (2, False), (3, True)):  # the last: an empty page, yet "more remains"
+        server_count(said, more)
+        folder = tmp_path / f"{said}{more}"
+        with pytest.raises(RuntimeError, match="trees"):
+            fetch.layer("trees", cache=folder)
+        assert not (folder / "trees.json").exists()
+
+
 @pytest.mark.network
 def test_partial_download_is_repeated(tmp_path):
     (tmp_path / "streets.json.part").write_text('{"feat')

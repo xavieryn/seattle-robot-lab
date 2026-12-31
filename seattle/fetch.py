@@ -166,6 +166,12 @@ def _shape(geometry):
     return Point(local([[geometry["x"], geometry["y"]]])[0])
 
 
+def _check_count(name, base, query, got):
+    said = _get(base + urllib.parse.urlencode(query | {"returnCountOnly": "true"}), json.loads).get("count")
+    if said != got:
+        raise RuntimeError(f"{name}: got {got} features, the server says it has {said}")
+
+
 def _download_layer(name, cache, box, key):
     query = dict(
         where="1=1", geometry=",".join(f"{v:.9f}" for v in box), geometryType="esriGeometryEnvelope",
@@ -179,8 +185,11 @@ def _download_layer(name, cache, box, key):
         first = first or url
         page = _get(url, _features)
         features += page["features"]
-        if not page.get("exceededTransferLimit") or not page["features"]:
+        if not page.get("exceededTransferLimit"):
             break
+        if not page["features"]:
+            raise RuntimeError(f"{name}: empty page after {len(features)} features, but the server says more remain")
+    _check_count(name, base, query, len(features))
     _replace(cache / f"{name}.json", json.dumps({"key": key, "features": features}).encode())
     _record(cache, name, url=first, count=len(features))
 
@@ -188,7 +197,7 @@ def _download_layer(name, cache, box, key):
 def layer(name, cache=RAW, box=BOX):
     """Features that touch the box, whole (not cut at its edge)."""
     cache, box = Path(cache), [float(v) for v in box]
-    key = _fingerprint(box, CITY, LAYERS[name], PAGE, _download_layer)
+    key = _fingerprint(box, CITY, LAYERS[name], PAGE, _download_layer, _check_count)
 
     def read():
         saved = json.loads((cache / f"{name}.json").read_text())
