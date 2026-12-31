@@ -49,7 +49,7 @@ class Tree(NamedTuple):
     genus: str
     evergreen: bool
     source: str  # position, species and trunk: measured by the city, or estimated
-    height_from: str  # LiDAR, equation, block fit or assumed
+    height_from: str  # LiDAR, equation, genus equation (estimated), block fit or assumed
     crown_from: str
 
 
@@ -125,6 +125,16 @@ def is_evergreen(genus, name):
     return genus in EVERGREEN_GENERA or " ".join(name.split()[:2]) in EVERGREEN_SPECIES
 
 
+def _from_equation(genus, name, what, trunk):
+    """Size in metres and where it comes from: the species, else the median of its genus, else None."""
+    known, own = EQUATIONS["species"], " ".join(name.split()[:2])
+    names = [own] if own in known else [n for n in known if n.split()[0] == genus]
+    sizes = [np.polyval(known[n][what]["polynomial"][::-1], trunk * 100) for n in names if what in known[n]]
+    if not sizes:
+        return None
+    return float(np.median(sizes)), "equation" if names == [own] else "genus equation (estimated)"
+
+
 def _from_lidar(xz, trunk, tops, tree):
     """Height and crown width from points around a trunk; None where another crown or nothing is there.
 
@@ -185,11 +195,11 @@ def trees(layer, points, g):
         name = a["SCIENTIFIC_NAME"] or "Unknown"
         sizes = []
         for k, (what, assumed) in enumerate((("height", 50 * trunk), ("crown", 25 * trunk))):
-            entry = EQUATIONS["species"].get(name, {}).get(what)
+            entry = _from_equation(a["GENUS"], name, what, trunk)
             if seen and seen[k]:
                 sizes.append((seen[k], "LiDAR"))
             elif entry:
-                sizes.append((float(np.polyval(entry["polynomial"][::-1], trunk * 100)), "equation"))
+                sizes.append(entry)
             elif fits[k]:
                 sizes.append((fits[k](trunk), "block fit"))
             else:

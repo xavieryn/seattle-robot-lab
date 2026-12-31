@@ -166,6 +166,16 @@ def test_equations_are_used_when_there_are_any(monkeypatch):
     assert t.height_from == t.crown_from == "equation"
 
 
+def test_missing_species_falls_back_to_its_genus(monkeypatch):
+    sizes = lambda a: {"height": {"polynomial": [a]}, "crown": {"polynomial": [a / 2]}}
+    monkeypatch.setitem(things.EQUATIONS, "species", {"Acer rubrum": sizes(8), "Acer platanoides": sizes(12),
+                                                      "Tilia cordata": sizes(30)})
+    t = tree(genus="Acer", species="palmatum")
+    assert t.height == 10 and t.crown_m == 5 and "genus" in t.height_from and "estimated" in t.height_from
+    assert tree(genus="Acer", species="rubrum 'October Glory'").height == 8  # a cultivar is its species
+    assert "equation" not in tree(genus="Pinus", species="nigra").height_from
+
+
 def test_blocked():
     g = land()
     t = tree(DIAM=20)
