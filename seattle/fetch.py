@@ -47,9 +47,33 @@ LAYERS = {
     "crosswalks": "Marked_Crosswalks_(Active)",
     "trees": "SDOT_Trees_CDL",
     "buildings": "Building_Outlines_2023",
+    "poles": "Seattle_City_Light_Poles",
+    "power_lines": "Seattle_City_Light_Lines/2",
+    "signs": "SDOT_Street_Signs/1",
+    "driveways": "Driveways_and_Parking_Lots/10",
+    "surfaces": "Surface_Type",
+    "addresses": "Active_Addresses_(MAF)NEW",
+    "stairs": "Stairways_(Active)",
+    "walls": "Retaining_Walls_(Active)",
+    "basins": "SPU_DWW_Catch_Basins_Inlets_Junction_Boxes_Sandboxes_and_Trash_Racks/2",
+    "inlets": "SPU_DWW_Catch_Basins_Inlets_Junction_Boxes_Sandboxes_and_Trash_Racks/3",
+    "more_trees": "Combined_Tree_Point",
+}  # service, and the number of its table if that is not 0
+FIELDS = {  # all that is asked for, beside OBJECTID; other layers come whole
+    "poles": ("ASSET_ID", "HEIGHT", "HasStreetlight"),
+    "power_lines": ("ConductorType1",),
+    "signs": ("UNITID", "CATEGORY", "TEXT", "FACING", "SUPPORT", "SUPPORTID", "SIGNTYPE", "SIGNSZ", "COLOR1", "WIDTH", "CURRENT_STATUS"),
+    "driveways": ("POLLUT_TYPE",),
+    "surfaces": ("POLLUT_TYPE", "PERV_IMPERV"),
+    "addresses": ("MAF_ADDRESS", "MAF_HSENUMMOD"),
+    "stairs": ("UNITID", "STAIRWAYTYPE", "RAILTYPE", "STAIRWAYLENGTH", "STAIRWAYWIDTH", "NBR_STAIRLANDING", "NBR_STAIRRISER"),
+    "walls": ("UNITID", "RETAINWALLMATRL", "RETAINWALLMAXHT", "RETAINWALLMINHT", "RETAINWALLLNGTH", "OWNERSHIP"),
+    "basins": ("CB_FEATYPE_TEXT", "CB_OWNER_CODE"),
+    "inlets": ("CB_FEATYPE_TEXT", "CB_OWNER_CODE", "CB_ROTATION_NBR"),
+    "more_trees": ("SDOT_UNIT_ID", "SOURCE_DEPT", "SCIENTIFIC_NAME", "DBH"),
 }
 LEAP_SECONDS = 18  # GPS ahead of UTC since 2017
-PINNED = ("trees",)  # layers the city changes daily: the copy in the repository stays until a refresh is asked for
+PINNED = ("trees", *FIELDS)  # layers the city changes daily: the copy in the repository stays until a refresh is asked for
 PINNED_DIR = RAW.parent / "pinned"
 PAGE = 2000
 MARGIN = 20  # metres kept around the block
@@ -202,10 +226,11 @@ def _check_count(name, base, query, got):
 def _download_layer(name, cache, box, key):
     query = dict(
         where="1=1", geometry=",".join(f"{v:.9f}" for v in box), geometryType="esriGeometryEnvelope",
-        inSR=4326, outSR=2926, spatialRel="esriSpatialRelIntersects", outFields="*",
+        inSR=4326, outSR=2926, spatialRel="esriSpatialRelIntersects", outFields=",".join(("OBJECTID", *FIELDS[name])) if name in FIELDS else "*",
         orderByFields="OBJECTID", resultRecordCount=PAGE, f="json",
     )
-    base = f"{CITY}{urllib.parse.quote(LAYERS[name])}/FeatureServer/0/query?"
+    service, _, table = LAYERS[name].partition("/")
+    base = f"{CITY}{urllib.parse.quote(service)}/FeatureServer/{table or 0}/query?"
     features, first = [], None
     while True:
         url = base + urllib.parse.urlencode(query | {"resultOffset": len(features)})

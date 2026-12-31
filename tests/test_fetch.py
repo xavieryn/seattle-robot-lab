@@ -95,6 +95,15 @@ def test_only_trees_in_service_are_kept(tmp_path, monkeypatch):
     assert [t["attributes"]["OBJECTID"] for t in fetch.layer("trees", cache=tmp_path)] == [1]
 
 
+@pytest.mark.parametrize("name, path, fields", [("trees", "SDOT_Trees_CDL/FeatureServer/0", "*"),
+                                                ("driveways", "Driveways_and_Parking_Lots/FeatureServer/10", "OBJECTID,POLLUT_TYPE")])
+def test_layers_ask_for_their_table_and_only_the_fields_in_use(tmp_path, monkeypatch, name, path, fields):
+    urls = []
+    monkeypatch.setattr(fetch, "_open", lambda url: (urls.append(url), b'{"features": []}')[1])
+    fetch.layer(name, cache=tmp_path)
+    assert f"/{path}/query?" in urls[0] and urllib.parse.parse_qs(urllib.parse.urlparse(urls[0]).query)["outFields"] == [fields]
+
+
 def test_shapes_are_in_local_metres_with_holes(tmp_path, monkeypatch):
     rings = [ring(0, 0, 100, 100), ring(40, 40, 60, 60), ring(200, 0, 210, 10)]
     page = reply([{"attributes": {}, "geometry": {"rings": rings}}])
@@ -232,6 +241,16 @@ def test_a_damaged_record_leaves_the_others(tmp_path, server):
         after = json.loads(file.read_text())
         assert after[other] == before[other] and after[hurt]["count"] == 1 and len(calls) == done + 1
         file.write_text(whole)
+
+
+@pytest.mark.parametrize("name", fetch.PINNED)
+def test_the_repository_holds_every_pinned_layer(name):
+    """With its date, its count and no field we did not ask for."""
+    features = json.loads((fetch.PINNED_DIR / f"{name}.json").read_text())["features"]
+    source = fetch.source(name)
+    assert len(features) == source["count"] > 0 and source["time"].startswith("2026-12-31")
+    if name in fetch.FIELDS:
+        assert {k for f in features for k in f["attributes"]} == {"OBJECTID", *fetch.FIELDS[name]}
 
 
 def test_the_repository_holds_the_trees():

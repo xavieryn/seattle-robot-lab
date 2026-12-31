@@ -1,7 +1,62 @@
 {
+ "addresses": {
+  "count": 82,
+  "time": "2026-12-31T23:39:21+00:00",
+  "url": "https://services.arcgis.com/ZOyb2t4B0UYuYNYH/arcgis/rest/services/Active_Addresses_%28MAF%29NEW/FeatureServer/0/query?where=1%3D1&geometry=-122.355830489%2C47.626600552%2C-122.353169465%2C47.628399433&geometryType=esriGeometryEnvelope&inSR=4326&outSR=2926&spatialRel=esriSpatialRelIntersects&outFields=OBJECTID%2CMAF_ADDRESS%2CMAF_HSENUMMOD&orderByFields=OBJECTID&resultRecordCount=2000&f=json&resultOffset=0"
+ },
+ "basins": {
+  "count": 14,
+  "time": "2026-12-31T23:39:21+00:00",
+  "url": "https://services.arcgis.com/ZOyb2t4B0UYuYNYH/arcgis/rest/services/SPU_DWW_Catch_Basins_Inlets_Junction_Boxes_Sandboxes_and_Trash_Racks/FeatureServer/2/query?where=1%3D1&geometry=-122.355830489%2C47.626600552%2C-122.353169465%2C47.628399433&geometryType=esriGeometryEnvelope&inSR=4326&outSR=2926&spatialRel=esriSpatialRelIntersects&outFields=OBJECTID%2CCB_FEATYPE_TEXT%2CCB_OWNER_CODE&orderByFields=OBJECTID&resultRecordCount=2000&f=json&resultOffset=0"
+ },
+ "driveways": {
+  "count": 53,
+  "time": "2026-12-31T23:39:21+00:00",
+  "url": "https://services.arcgis.com/ZOyb2t4B0UYuYNYH/arcgis/rest/services/Driveways_and_Parking_Lots/FeatureServer/10/query?where=1%3D1&geometry=-122.355830489%2C47.626600552%2C-122.353169465%2C47.628399433&geometryType=esriGeometryEnvelope&inSR=4326&outSR=2926&spatialRel=esriSpatialRelIntersects&outFields=OBJECTID%2CPOLLUT_TYPE&orderByFields=OBJECTID&resultRecordCount=2000&f=json&resultOffset=0"
+ },
+ "inlets": {
+  "count": 5,
+  "time": "2026-12-31T23:39:21+00:00",
+  "url": "https://services.arcgis.com/ZOyb2t4B0UYuYNYH/arcgis/rest/services/SPU_DWW_Catch_Basins_Inlets_Junction_Boxes_Sandboxes_and_Trash_Racks/FeatureServer/3/query?where=1%3D1&geometry=-122.355830489%2C47.626600552%2C-122.353169465%2C47.628399433&geometryType=esriGeometryEnvelope&inSR=4326&outSR=2926&spatialRel=esriSpatialRelIntersects&outFields=OBJECTID%2CCB_FEATYPE_TEXT%2CCB_OWNER_CODE%2CCB_ROTATION_NBR&orderByFields=OBJECTID&resultRecordCount=2000&f=json&resultOffset=0"
+ },
+ "more_trees": {
+  "count": 102,
+  "time": "2026-12-31T23:39:21+00:00",
+  "url": "https://services.arcgis.com/ZOyb2t4B0UYuYNYH/arcgis/rest/services/Combined_Tree_Point/FeatureServer/0/query?where=1%3D1&geometry=-122.355830489%2C47.626600552%2C-122.353169465%2C47.628399433&geometryType=esriGeometryEnvelope&inSR=4326&outSR=2926&spatialRel=esriSpatialRelIntersects&outFields=OBJECTID%2CSDOT_UNIT_ID%2CSOURCE_DEPT%2CSCIENTIFIC_NAME%2CDBH&orderByFields=OBJECTID&resultRecordCount=2000&f=json&resultOffset=0"
+ },
+ "poles": {
+  "count": 21,
+  "time": "2026-12-31T23:39:20+00:00",
+  "url": "https://services.arcgis.com/ZOyb2t4B0UYuYNYH/arcgis/rest/services/Seattle_City_Light_Poles/FeatureServer/0/query?where=1%3D1&geometry=-122.355830489%2C47.626600552%2C-122.353169465%2C47.628399433&geometryType=esriGeometryEnvelope&inSR=4326&outSR=2926&spatialRel=esriSpatialRelIntersects&outFields=OBJECTID%2CASSET_ID%2CHEIGHT%2CHasStreetlight&orderByFields=OBJECTID&resultRecordCount=2000&f=json&resultOffset=0"
+ },
+ "power_lines": {
+  "count": 45,
+  "time": "2026-12-31T23:39:21+00:00",
+  "url": "https://services.arcgis.com/ZOyb2t4B0UYuYNYH/arcgis/rest/services/Seattle_City_Light_Lines/FeatureServer/2/query?where=1%3D1&geometry=-122.355830489%2C47.626600552%2C-122.353169465%2C47.628399433&geometryType=esriGeometryEnvelope&inSR=4326&outSR=2926&spatialRel=esriSpatialRelIntersects&outFields=OBJECTID%2CConductorType1&orderByFields=OBJECTID&resultRecordCount=2000&f=json&resultOffset=0"
+ },
+ "signs": {
+  "count": 136,
+  "time": "2026-12-31T23:39:21+00:00",
+  "url": "https://services.arcgis.com/ZOyb2t4B0UYuYNYH/arcgis/rest/services/SDOT_Street_Signs/FeatureServer/1/query?where=1%3D1&geometry=-122.355830489%2C47.626600552%2C-122.353169465%2C47.628399433&geometryType=esriGeometryEnvelope&inSR=4326&outSR=2926&spatialRel=esriSpatialRelIntersects&outFields=OBJECTID%2CUNITID%2CCATEGORY%2CTEXT%2CFACING%2CSUPPORT%2CSUPPORTID%2CSIGNTYPE%2CSIGNSZ%2CCOLOR1%2CWIDTH%2CCURRENT_STATUS&orderByFields=OBJECTID&resultRecordCount=2000&f=json&resultOffset=0"
+ },
+ "stairs": {
+  "count": 1,
+  "time": "2026-12-31T23:39:21+00:00",
+  "url": "https://services.arcgis.com/ZOyb2t4B0UYuYNYH/arcgis/rest/services/Stairways_%28Active%29/FeatureServer/0/query?where=1%3D1&geometry=-122.355830489%2C47.626600552%2C-122.353169465%2C47.628399433&geometryType=esriGeometryEnvelope&inSR=4326&outSR=2926&spatialRel=esriSpatialRelIntersects&outFields=OBJECTID%2CUNITID%2CSTAIRWAYTYPE%2CRAILTYPE%2CSTAIRWAYLENGTH%2CSTAIRWAYWIDTH%2CNBR_STAIRLANDING%2CNBR_STAIRRISER&orderByFields=OBJECTID&resultRecordCount=2000&f=json&resultOffset=0"
+ },
+ "surfaces": {
+  "count": 626,
+  "time": "2026-12-31T23:39:21+00:00",
+  "url": "https://services.arcgis.com/ZOyb2t4B0UYuYNYH/arcgis/rest/services/Surface_Type/FeatureServer/0/query?where=1%3D1&geometry=-122.355830489%2C47.626600552%2C-122.353169465%2C47.628399433&geometryType=esriGeometryEnvelope&inSR=4326&outSR=2926&spatialRel=esriSpatialRelIntersects&outFields=OBJECTID%2CPOLLUT_TYPE%2CPERV_IMPERV&orderByFields=OBJECTID&resultRecordCount=2000&f=json&resultOffset=0"
+ },
  "trees": {
   "count": 122,
   "time": "2026-12-31T18:02:01+00:00",
   "url": "https://services.arcgis.com/ZOyb2t4B0UYuYNYH/arcgis/rest/services/SDOT_Trees_CDL/FeatureServer/0/query?where=1%3D1&geometry=-122.355830489%2C47.626600552%2C-122.353169465%2C47.628399433&geometryType=esriGeometryEnvelope&inSR=4326&outSR=2926&spatialRel=esriSpatialRelIntersects&outFields=%2A&orderByFields=OBJECTID&resultRecordCount=2000&f=json&resultOffset=0"
+ },
+ "walls": {
+  "count": 3,
+  "time": "2026-12-31T23:39:21+00:00",
+  "url": "https://services.arcgis.com/ZOyb2t4B0UYuYNYH/arcgis/rest/services/Retaining_Walls_%28Active%29/FeatureServer/0/query?where=1%3D1&geometry=-122.355830489%2C47.626600552%2C-122.353169465%2C47.628399433&geometryType=esriGeometryEnvelope&inSR=4326&outSR=2926&spatialRel=esriSpatialRelIntersects&outFields=OBJECTID%2CUNITID%2CRETAINWALLMATRL%2CRETAINWALLMAXHT%2CRETAINWALLMINHT%2CRETAINWALLLNGTH%2COWNERSHIP&orderByFields=OBJECTID&resultRecordCount=2000&f=json&resultOffset=0"
  }
 }
