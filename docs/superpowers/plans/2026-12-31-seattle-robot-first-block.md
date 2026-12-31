@@ -330,3 +330,19 @@ def test_same_seed_same_traffic():   assert same(traffic(seed=4), traffic(seed=4
 
 - Elm Street's trainer stores height as 16-bit millimeters, which overflows above 32.7 m. This neighborhood needs floats or a base height per tile.
 - Repeat the final test with every curb 5 cm lower and higher.
+
+---
+
+## Amendments after the source re-check (apply to Tasks 6, 7 and 8; they win over the task text)
+
+A second agent reopened every source (`research_notes/Seattle robot simulator/source_recheck.md`). Changes:
+
+1. **Snow drag.** The 0.21 from Cool Robot is a whole-vehicle average on 0.51 m wheels. Use 0.2 on every wheel in fresh snow (range 0.1 to 0.3), with no half-drag for following wheels. Our wheels are smaller, so the truth is probably higher: show results across the range.
+2. **Climbing in snow.** Do not state "about 5%". Compute the slope the robot can climb from the grip and drag values in use, and report that.
+3. **Walking speed on slopes.** With 1.35 m/s on the flat: 0.95 m/s at +10% and 0.67 m/s at +20%.
+4. **Cars.** The 195 per hour on 1st Ave N is one direction, counted south of the block: a guess here. Dry speed 20 mph (8.9 m/s) on these residential streets, then the snow factor.
+5. **Wheel.** Radius 0.12 m (diameter 0.24 m).
+6. **Belly in snow.** The Elm Street robot's skirt never touches the ground, so the belly dragging in snow is new code with its own test.
+7. **MuJoCo friction.** A contact uses the higher-priority geom's friction, otherwise the larger of the two. Setting only the ground does nothing if the wheel has more. Set both or set priority, and test that the grip in use is the one asked for.
+8. **Not found in any source, so marked as guesses in the app:** the share of sidewalk cleared, the 2% ice share, people per hour.
+9. **Sinking 4 cm in 5 cm of snow:** supported by one report fitted on military trucks (3 to 4 cm). Loosely applies; keep, marked estimated.
