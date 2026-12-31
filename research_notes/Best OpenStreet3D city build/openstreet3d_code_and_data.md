@@ -1,3 +1,5 @@
+> **Correction, 2026-12-31:** the OpenStreet3D data licence is **CC BY-NC 4.0** (non-commercial; commercial use needs a licence from Cyvl), per https://docs.openstreet3d.org/license and LICENSE-DATA.md in the repo, both reopened today. Lines below that say CC BY 4.0 are out of date.
+
 # OpenStreet3D: code, released model and raw data
 
 Checked 2026-12-30 against repo commit `d68c7e2`. "Verified" = I opened the file or fetched the bytes. My own calculations and judgements are under Inferences. The repo's code was read, not run.

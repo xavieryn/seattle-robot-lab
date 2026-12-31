@@ -198,4 +198,4 @@ Tile format, roof fitting method, level of detail, network size, number of train
 
 ## Credits required
 
-OpenStreet3D (Cyvl and contributors, CC BY 4.0) for any part used; Elm Street Lab (John Pignato, MIT) for adapted code; City of Seattle; US Geological Survey 3DEP; MuJoCo.
+OpenStreet3D (Cyvl and contributors, CC BY-NC 4.0: non-commercial only, checked 2026-12-31) for any part used; Elm Street Lab (John Pignato, MIT) for adapted code; City of Seattle; US Geological Survey 3DEP; MuJoCo.
