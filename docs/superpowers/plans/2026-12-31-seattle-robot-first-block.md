@@ -116,8 +116,9 @@ def test_no_step_is_estimated():    c = one_curb(height=0);              assert 
 - [ ] **Step 3: Implement `find`.** For each street segment and side:
   1. Remove the along-street slope with a cubic fit to ground points within 2.5 m of the centerline.
   2. Find the edge: the steepest rise in the median profile (0.25 m bins) within 2 m of half the street width.
-  3. Fit one line to points 0.5 to 2.5 m inside the edge and one to points 0.5 to 2 m outside. Height is their difference at the edge.
-  4. Mark `estimated`, and use the median of measured curbs, if there are fewer than 30 points on either side or the height is outside 0.03 to 0.30 m.
+  3. Fit the raw points of the whole block side at once: one slope from 0.5 to 2.5 m inside, one from 0.5 to 2 m outside, and a step at a free position. Height is the difference at the edge. Never average across the step: the laser spot is 0.52 m wide, so points near it are mixed.
+  4. Run the same fit on synthetic points with a known 15.2 cm step, this survey's spacing and spot size, and report the bias. Don't tune toward 15.2: real curbs may be lower where the road was resurfaced.
+  5. Mark `estimated`, and use the median of measured curbs, if there are fewer than 30 points on either side or the height is outside 0.03 to 0.30 m.
 - [ ] **Step 4: Run the tests.** Expected: PASS.
 - [ ] **Step 5: Run on real data** and write `build/curbs.csv`. Report the share measured and the share with `half_gap` at or below 0.05 m. Gate 1 needs at least 80% of measured curbs under that. An early trial by a reviewer reached only 29 to 57%, so expect trouble and report the true number. Also report the median height against Seattle's 6 inch (15.2 cm) standard: agreement between halves does not catch a constant error.
 - [ ] **Step 6: Commit** `feat: measure curb height per block side from LiDAR`
@@ -213,9 +214,9 @@ Starting values, from `research_notes/Seattle robot simulator/sources.md`. **A s
 |---|---|---|---|
 | Dry concrete | .8 | 0 | Elm Street Lab |
 | Cleared, wet | .4 / .6 / .7 | 0 | Mixed sources |
-| Fresh snow, 5 cm | .2 / .25 / .4 | .1 / .2 / .3 | Drag: Cool Robot measured .21 in soft snow with 25 cm radius wheels; nothing found for 12 cm wheels |
-| Packed snow | .3 | .1 | Mixed sources; .09 to .11 measured on groomed snow |
-| Ice patch | .05 / .1 / .19 | 0 | Mixed sources |
+| Fresh snow, 5 cm | .2 / .25 / .5 | .1 / .2 / .3 | Drag: Cool Robot measured .21 in soft snow with 25 cm radius wheels; nothing found for 12 cm wheels |
+| Packed snow | .2 / .3 / .45 | .1 | Mixed sources; .09 to .11 measured on groomed snow |
+| Ice patch | .05 / .1 / .2 | 0 | Mixed sources |
 
 With the normal fresh-snow values a robot climbs only about 5% (grip minus drag). Most streets here are steeper, so cleared sidewalk will decide most winter deliveries. Show this to Xavier; don't tune it away.
 

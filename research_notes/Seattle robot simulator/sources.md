@@ -159,3 +159,54 @@ Computed from NOAA GHCN-Daily, Sea-Tac station USW00024233 (downloaded and analy
 - Route planning for sidewalk delivery robots under uncertainty: https://arxiv.org/abs/2507.12067 (abstract list only).
 - Sidewalk hazard reconstruction benchmark: https://arxiv.org/abs/2612.33755 (abstract list only).
 - **Not found:** a 2025-2026 paper or open simulator combining real hilly city geometry, snow physics and a delivery robot. Search was short (a few web queries, one arXiv query), so absence is weak evidence. Safe wording: "adds hills and snow to the Elm Street approach".
+
+## E. Step height, ground truth, roofs
+
+### E16. Survey facts (opened) and the blurred step
+Delivery 1 and 2 Technical Data Reports, https://prd-tnm.s3.amazonaws.com/StagedProducts/Elevation/metadata/WA_KingCounty_2021_B21/WA_KingCo_1_2021/reports/WA_KingCounty_2021_B21_Lidar_Delivery_1_Technical_Data_Report.pdf (same path with _2_)
+- Riegl VQ-1560ii, "Survey Altitude (AGL) 2078 m", "Laser Pulse Footprint Diameter 52 cm", beam divergence 0.25 mrad, "Nominal Pulse Spacing 0.35 m", pulse length 3.0 ns, field of view 58.5 deg, side lap 55%.
+- Classified ground density, project average: Delivery 1 2.61 pts/m2, Delivery 2 2.04 pts/m2. Matches our 2.3.
+
+Edge model (my recommendation, no source validates it):
+- A 52 cm footprint is a blur of sigma about 0.13 m (diameter/4 for a Gaussian beam), so about 0.5 m 10-90% width. A 1 m blur is therefore partly our processing (gridding, averaging across a curb line that is not exactly where assumed) and point spacing.
+- Use raw ground points, not a grid. Fit one model per block side: z = plane along street + road cross slope x (d<0) + sidewalk cross slope x (d>0) + H x Phi((d - d0(s))/sigma), with d0 linear in distance s along the block, sigma free (bounded 0.1-0.6 m), robust loss. Or simply fit each side separately using only points 0.3-0.5 m or more from the edge and evaluate both lines at d0.
+- **Test on synthetic data**: known 15.2 cm step, 52 cm footprint, 2.3 pts/m2, same crown, gutter and line error. The difference from 15.2 is the estimator's bias. This is the only way to know it.
+- Likely low biases: curb position error smearing the step; one line fitted across crown or gutter; narrow window; ground filter removing edge points; parked cars removing road points near the curb.
+- Symmetric footprint blur alone does not bias a two-sided fit that excludes the edge.
+- **11-12 cm may also be real.** 15.2 cm is new-construction design; pavement overlays reduce the reveal (general knowledge, not checked). Do not tune the estimator until it returns 15.
+
+### E17. Ground truth near 47.6275, -122.3545
+| Source | What | Public? | Use |
+|---|---|---|---|
+| `Curb_Ramps_CDL` / `(Active)` (opened, 486 ramps in a slightly wider box) | width, style, install date, ADA_COMPLIANT, ASBLT drawing number (27 ramps) | yes, no login | positions; no ground truth for height |
+| Same layer, ATTACHMENT fields (inspection PDFs, 464 ramps) | likely measured slopes | **no**: internal file-server paths only | needs a records request |
+| Slope/length fields ("CRIA") | **not in either layer's field list**; no CRIA service found. SDOT MapServers on gisdata.seattle.gov returned "Service not started" | - | - |
+| As-built drawings (numbers like 790-706, 792-345, 776-502, 794-140) | design/as-built elevations | SPU Records Vault "temporarily closed ... through Aug 1, 2027"; SeaDIR needs "a free license" application. **Stopped there.** https://www.seattle.gov/utilities/construction-resources/records-vault | request via SeaDIRSupport@seattle.gov |
+| King County 2023 orthophoto | position check only, no height | imagery licensed from EagleView, use constrained by that licence (summary only); no accuracy figure found; the tile server rejected my metadata request | do not use without checking terms |
+
+- **Result: no open curb-height ground truth found.** Cheapest real check: someone measures 10 curbs with a tape in Seattle.
+
+### E18. Roofs vs trees with only classes 1 and 2
+General practice, not checked against a source today.
+1. City footprints (`Building_Outlines_2023`): class-1 points inside a footprint (buffered in 0.5 m) and above ground + 2 m are roof. Simplest. Fails: trees overhanging roofs, footprints newer or older than the 2021 flight, decks and awnings.
+2. Return number (in LAS files): roofs are mostly single returns; vegetation often multiple. Fails: roof edges give two returns; dense evergreen crowns give singles.
+3. Planarity: fit local planes (8-12 neighbours or RANSAC per footprint); keep residual under about 0.15 m. Fails: chimneys, roof clutter, small steep roofs with too few points, flat-topped hedges.
+- Use 1, then 3 (or highest-plane) inside each footprint to drop overhang; 2 and 3 to find trees outside footprints.
+
+## F. Weak spots
+
+### F19. Kenney Car Kit licence: confirmed CC0 (opened)
+- https://kenney-assets.itch.io/car-kit : "In OBJ, FBX, and glTF file formats ... License: CC0 1.0 Universal"
+- https://opengameart.org/content/car-kit : "License(s): CC0", uploader Kenney (older upload, 2024).
+
+### F20. Grip
+| Source | Result | Versus our values |
+|---|---|---|
+| Winter boots, bench slip test (opened), https://pmc.ncbi.nlm.nih.gov/articles/PMC4917907 | dry ice 0.20, wet ice 0.08 (mean over footwear) | **supports** ice 0.1 (near 0 C) |
+| Shoe rubber on ice 0.3 m/s (B6, opened) | 0.40 at -10 C to 0.04 at 0 C | supports 0.1 near -2 to 0 C (0.13 to 0.04); contradicts it for cold ice |
+| Car tyres (B6, opened) | ice 0.10-0.25 dry, 0.05-0.10 wet; snow covered 0.30; loose 0.10-0.25; packed 0.30-0.55; wet concrete 0.45-0.75 | supports ice .1, packed .3, fresh .25 (upper end of loose), wet concrete .6 |
+| Cool Robot on groomed skiway (opened) | gross traction/weight 0.46 ± 0.05, net 0.30 (200 N per wheel, cold polar snow, pneumatic tyres at zero pressure) | suggests packed .3 is **low** for cold snow |
+| Edinburgh tread blocks, lab snow -10 C (opened, skimmed) | about 0.55-0.8 at 0.01 m/s, includes ploughing | **contradicts** .25/.3 as too low at -10 C |
+
+- **Not found:** rubber on fresh or packed snow near 0 C at walking speed with 50-100 N per wheel. Keep values; run sensitivity: fresh 0.2-0.5, packed 0.2-0.45, ice 0.05-0.2.
+- Wet leaves: nothing new.
