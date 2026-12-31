@@ -71,6 +71,10 @@ Aerial LiDAR shows the curb, but only as an average. At three test spots (13 str
 - Curb shape: a clean vertical step. The true profile is not in the data.
 - Ramps: position and width from the city. Slope is computed from the curb height and an assumed length, marked estimated.
 
+### Sidewalks
+
+The city's sidewalk lines are schematic ("not intended to be spatially accurate"). Their widths and planting strips are used; their positions are not. Sidewalks are placed outward from the curb found in the LiDAR. Strips recorded as unimproved are not sidewalks and robots can't use them. Position is checked against an aerial photo.
+
 ### Scale
 
 The LiDAR is served in Web Mercator (EPSG:3857), which stretches distances about 1.48 times at this latitude. City layers are in EPSG:2926, US feet. Everything is converted to one local metric frame: x east, y up, z south, origin at the center of the box, elevation in meters. A test compares at least 10 known lengths against the source data. That proves the conversion, not the real street. LiDAR sets the ground everywhere; the city's slope field is only a cross-check.
@@ -125,6 +129,10 @@ Settings, each changed on its own: **season**, **people** (none, few, normal, ma
 - Cars need a decent open-licensed model. Hand-coded ones looked bad in the earlier experiment.
 
 Claude's call: the main season comparison runs with people and cars off, so the season is the only thing that changes. The same 100 deliveries per season are then repeated with both at normal and reported beside it.
+
+### How far to trust the winter result
+
+Grip, drag and the share of cleared sidewalk are partly guesses, and on the steepest street they decide the outcome. The result is therefore shown as a table across those three, with the normal case marked, never as one number alone.
 
 ## The experiment, fixed before results
 

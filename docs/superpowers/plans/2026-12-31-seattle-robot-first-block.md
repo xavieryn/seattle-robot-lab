@@ -19,6 +19,7 @@
 - Grid cell: 0.05 m.
 - Every height or size carries `measured` or `estimated`. Never invent doors or windows.
 - Error targets: 0.5 m horizontal distance, 1 percentage point street slope, 0.05 m averaged curb height.
+- City sidewalk lines are drawn about 6.25 m from the street center whatever the street looks like, and the city says they are "not intended to be spatially accurate". Use their attributes, never their position.
 - LiDAR sets the ground. The city slope field is only a cross-check.
 - Winter normal case: 0.05 m of snow, some building fronts cleared, ice only in patches.
 - This block is a practice block. It must never be used in the final test.
@@ -28,7 +29,7 @@
 
 ## Review Focus
 
-- A city field is empty (21 of 334 sidewalks have no width): use the median, mark it `estimated`, don't crash. Task 3.
+- A sidewalk record without a width is usually an unimproved strip (`SURFTYPE=UIMPRV`): build no sidewalk there. Only an improved sidewalk with no width gets the median, marked `estimated`. Task 3.
 - The ground under a building or dense tree has no LiDAR points: fill smoothly, no holes or spikes. Task 3.
 - A download stops halfway: the next run repeats it instead of reading a broken file. Task 1.
 - A delivery has no legal route: it is reported as `no route`, not as a robot failure. Task 7.
@@ -102,7 +103,7 @@ def test_partial_download_is_repeated(tmp_path):
 - Consumes: `fetch.layer("streets")`, `fetch.lidar()`
 - Produces: `curbs.find(streets, points) -> list[Curb]`; `Curb(street_id: int, side: int, line: LineString, height: float, source: str, half_gap: float | None)`. `side` is -1 or 1. `half_gap` is the height difference between the two halves of the block.
 
-- [ ] **Step 1: Write the failing tests** using made-up points: road crown, 15 cm curb, 2.5 cm noise, 2.4 points/m².
+- [ ] **Step 1: Write the failing tests** using made-up points: road crown, 15 cm curb, 2.5 cm noise, 2.4 points/m², and the curb blurred over 1 m as in the real data.
 
 ```python
 def test_recovers_curb_on_flat():   c = one_curb(height=.15, grade=0);   assert abs(c.height - .15) < .03
@@ -118,7 +119,7 @@ def test_no_step_is_estimated():    c = one_curb(height=0);              assert 
   3. Fit one line to points 0.5 to 2.5 m inside the edge and one to points 0.5 to 2 m outside. Height is their difference at the edge.
   4. Mark `estimated`, and use the median of measured curbs, if there are fewer than 30 points on either side or the height is outside 0.03 to 0.30 m.
 - [ ] **Step 4: Run the tests.** Expected: PASS.
-- [ ] **Step 5: Run on real data** and write `build/curbs.csv`. Report the share measured and the share with `half_gap` at or below 0.05 m. Gate 1 needs at least 80% of measured curbs under that.
+- [ ] **Step 5: Run on real data** and write `build/curbs.csv`. Report the share measured and the share with `half_gap` at or below 0.05 m. Gate 1 needs at least 80% of measured curbs under that. An early trial by a reviewer reached only 29 to 57%, so expect trouble and report the true number. Also report the median height against Seattle's 6 inch (15.2 cm) standard: agreement between halves does not catch a constant error.
 - [ ] **Step 6: Commit** `feat: measure curb height per block side from LiDAR`
 
 ### Task 3: Ground
@@ -137,13 +138,15 @@ def test_curb_is_a_clean_step(g):       # across a measured curb away from ramps
     assert abs(step_across(g, curb) - curb.height) < .02
 def test_ramp_has_no_step(g):           assert max_rise_within(g, ramp, .10) < .03
 def test_no_holes_or_spikes(g):         assert np.isfinite(g.H).all() and spikes_on_pavement(g, .30) == 0
-def test_missing_width_is_estimated():  assert sidewalk(width=None).source == "estimated"
+def test_missing_width_is_estimated():  assert sidewalk(surface="PCC", width=None).source == "estimated"
+def test_unimproved_is_not_a_sidewalk(): assert sidewalk(surface="UIMPRV") is None
+def test_sidewalk_starts_at_the_curb():  assert abs(gap(curb_edge, sidewalk) - strip_m) < .10   # strip_m = FILLERWID * .0254
 def test_slopes_match_lidar(g):         # every street segment over 30 m
     assert all(abs(a - b) < 1.0 for a, b in slopes_percent(g))
 ```
 
 - [ ] **Step 2: Run** `uv run pytest tests/test_ground.py -v`. Expected: FAIL.
-- [ ] **Step 3: Implement `build`.** Smooth LiDAR ground surface first, filling gaps from neighbors; then stamp road, curb, sidewalk and ramp shapes on it. Confirm from the layer metadata that `SW_WIDTH` and `RAMP_WIDTH` are inches. Ramp run is curb height x 12 (the 1:12 design slope), marked `estimated`. Use the city curb type only as a label.
+- [ ] **Step 3: Implement `build`.** Smooth LiDAR ground surface first, filling gaps from neighbors; then stamp road, curb, sidewalk and ramp shapes on it. Place each sidewalk outward from the LiDAR curb: planting strip (`FILLERWID`), then `SW_WIDTH`, both inches. Ramp run is curb height / 0.083 (the city's maximum slope), at most 4.6 m, marked `estimated`. Use the city curb type only as a label.
 - [ ] **Step 4: Run the tests.** Expected: PASS.
 - [ ] **Step 5: Compare with the city slope field** and add the differences to the manifest. A gap over 4 points needs a written explanation.
 - [ ] **Step 6: Commit** `feat: metric ground with curbs, ramps and a record of what is measured`
@@ -204,6 +207,8 @@ def test_download_size():           assert total_bytes("web/data") < 20_000_000
 - Consumes: `Ground`, `Building` list, `Tree` list
 - Produces: `seasons.make(g, buildings, trees, name, case="normal", seed=0) -> Season` with `top` (surface the sensors see), `ride` (surface wheels rest on), `grip`, `drag` (all float32 grids), `cleared` (bool). `name` is `"summer"` or `"winter"`; `case` is `"low"`, `"normal"` or `"high"`.
 
+**Before this task, the orchestrator replaces the drag row:** Cool Robot measured .21 on undisturbed snow and .09 to .11 on groomed snow, with wheels twice as large, so .15 as the high value is wrong.
+
 Starting values. **Confirm each source by opening it before use; replace the value if the source disagrees.**
 
 | Surface | Grip low / normal / high | Drag | Basis |
@@ -254,7 +259,7 @@ def test_grip_changes_under_each_wheel(): assert yaw_drift(left_grip=.8, right_g
 ```
 
 - [ ] **Step 2: Run** `uv run pytest tests/test_robot.py -v`. Expected: FAIL.
-- [ ] **Step 3: Implement `robot.py`.** MuJoCo uses the larger friction of two touching shapes, so set the ground's to 0 and set each wheel's every physics step from `season.grip` under it. Apply drag as a force against each wheel's motion: `drag` x the load on that wheel. Physics ground is `season.ride`. Keep the original size, 35 kg weight and motors.
+- [ ] **Step 3: Implement `robot.py`.** MuJoCo uses the larger friction of two touching shapes, so set the ground's to 0 and set each wheel's every physics step from `season.grip` under it. Apply drag as a force against each wheel's motion: `drag` x the load on that wheel. Physics ground is `season.ride`. Hold the wheels with a brake when the command is zero: the original motors creep downhill even with good grip. Model the 6 cm belly against `season.top`: snow above it adds drag and can stop the robot. Keep the original size, 35 kg weight and motors.
 - [ ] **Step 4: Run the physics tests.** Expected: PASS. Do not tune grip values to make them pass.
 - [ ] **Step 5: Write the failing delivery tests**
 
