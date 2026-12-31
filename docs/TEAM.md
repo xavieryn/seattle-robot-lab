@@ -20,3 +20,7 @@ From Xavier's own research on running agents (December 2026):
 5. **Hard stop:** 3 repair rounds per task, or 2 without progress. Then the orchestrator decides in writing or asks Xavier.
 6. **Every researched number is opened again by another agent** before it enters `ASSUMPTIONS.md`. Working links often don't support the claim they are attached to ([Onweller et al.](https://arxiv.org/abs/2605.06635)).
 7. **Looks are judged by Xavier.** No test can decide whether it looks real.
+
+## Look before building
+
+Before a task is handed to the coder, someone searches the web for code, data, models or methods that already do that task. The result is a short note in `research_notes/Seattle robot simulator/prior_art.md`: what exists, its licence, whether we use it, copy the idea, or build our own, and why. The coder gets that note with the task. Nothing is reused without a licence that allows it, and the orchestrator opens the licence page before anything is copied.
