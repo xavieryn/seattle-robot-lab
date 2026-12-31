@@ -6,7 +6,7 @@ import pytest
 import shapely
 from scipy.ndimage import binary_dilation, binary_erosion
 
-from seattle import ground, seasons, things
+from seattle import ground, reach, seasons, things
 
 C = ground.CELL
 
@@ -45,8 +45,12 @@ walk = lambda g: np.isin(g.S, [ground.SIDEWALK, ground.RAMP])
 @pytest.fixture(scope="module")
 def made():
     g, houses = street(houses=8)
-    plan = seasons.lay(g, houses, [], seed=1)
-    return g, houses, plan, {c: seasons.make(g, houses, [], "winter", c, seed=1, plan=plan, roads=0) for c in seasons.CASES}
+    plan = seasons.lay(g, houses, [])
+    for seed in range(200):  # a draw with ice on the sidewalk and in the gutter, whatever the case
+        plan = seasons.draw(plan, seed)
+        w = {c: seasons.make(g, houses, [], "winter", c, plan=plan, roads=0) for c in seasons.CASES}
+        if all((s.ice & s.salted).sum() > 30 and (s.ice & ~s.salted).sum() > 30 for s in w.values()):
+            return g, houses, plan, w
 
 
 def test_summer_changes_nothing(made):
@@ -134,8 +138,9 @@ def test_a_ramp_is_salted_only_with_both_fronts_beside_it():
     g.S[(g.z[:, None] > 8 + C) & (g.z[:, None] < 10) & (abs(g.x - 10) < 0.6)] = ground.RAMP
     g.ramps = [SimpleNamespace(id="R", point=(10.0, 8.0), out=(0, 1), run=2.0, width=1.2, slope=0.08)]
     seen = set()
+    plan = seasons.lay(g, houses, [])
     for seed in range(12):
-        s = seasons.make(g, houses, [], "winter", seed=seed, salted=0.5)
+        s = seasons.make(g, houses, [], "winter", plan=seasons.draw(plan, seed), salted=0.5)
         assert len(s.fronts) == 1 and not s.salted[g.S == ground.RAMP].any()
         seen.add(tuple(s.fronts))
     assert len(seen) == 2  # the seed decides which front
@@ -154,9 +159,10 @@ def two_streets():
 
 def test_roads_are_salted_by_whole_street():
     g = two_streets()
+    plan = seasons.lay(g, [], [])
+    plan = next(p for p in (seasons.draw(plan, k) for k in range(9)) if p.streets[p.road_order[0]] == "B ST")
     for share, streets in ((0, []), (0.1, []), (0.8, ["B ST"]), (1, ["A ST", "B ST"])):
-        s = seasons.make(g, [], [], "winter", seed=next(k for k in range(9) if seasons.lay(g, [], [], k).streets[seasons.lay(g, [], [], k).road_order[0]] == "B ST"),
-                         roads=share)
+        s = seasons.make(g, [], [], "winter", plan=plan, roads=share)
         assert sorted(s.streets) == streets, share
         road = g.S == ground.ROAD
         assert not s.salted[~road].any()
@@ -167,7 +173,10 @@ def test_roads_are_salted_by_whole_street():
 
 def test_arterials_come_first_then_1st_ave():
     g = two_streets()
-    first = lambda: {seasons.lay(g, [], [], k).streets[seasons.lay(g, [], [], k).road_order[0]] for k in range(6)}
+
+    def first():
+        plan = seasons.lay(g, [], [])
+        return {p.streets[p.road_order[0]] for p in (seasons.draw(plan, k) for k in range(6))}
     assert first() == {"A ST", "B ST"}  # chance
     g.manifest["street_names"]["1"] = ("1ST AVE N", 0)
     assert first() == {"1ST AVE N"}
@@ -228,11 +237,52 @@ def test_cars_pack_the_middle_of_the_road_only(made):
 def test_ice_lies_on_salted_pavement_and_in_gutters_only(made):
     g, _, _, w = made
     gutter = (g.S == ground.ROAD) & binary_dilation(g.S == ground.CURB, iterations=round(seasons.GUTTER / C) + 1)
-    paved = walk(g) | gutter
     for s in w.values():
         assert not (s.ice & ~s.salted & ~gutter).any()
-        assert s.ice.sum() / paved.sum() == pytest.approx(0.02, abs=0.004)
         assert np.allclose(s.grip[s.ice], s.climb["ice"].grip)
+
+
+def test_ice_is_as_dense_however_much_is_salted(made):
+    """2% of what is salted and of gutters, on the average of many draws."""
+    g, houses, plan, _ = made
+    for share in (0.25, 1):
+        ice = salted = 0
+        for seed in range(150):
+            s = seasons.make(g, houses, [], "winter", plan=seasons.draw(plan, seed), salted=share)
+            ice, salted = ice + (s.ice & walk(g)).sum(), salted + (s.salted & walk(g)).sum()
+        assert ice / salted == pytest.approx(0.02, abs=0.004), share
+    assert not seasons.make(g, houses, [], "winter", plan=plan, ice=False).ice.any()
+
+
+def test_a_draw_changes_luck_only(made):
+    g, houses, plan, _ = made
+    other = seasons.draw(plan, 7)
+    again = seasons.lay(g, houses, [], seed=7)
+    assert (other.order, other.shift, other.road_order) == (again.order, again.shift, again.road_order)
+    assert other.order != plan.order and other.shift != plan.shift and sorted(other.order) == sorted(plan.order)
+    s = seasons.make(g, houses, [], "winter", plan=plan, salted=0.5)
+    assert s.area == pytest.approx(s.salted[walk(g)].mean()) and 0.3 < s.area < 0.7
+
+
+def test_snow_is_even_again_a_step_away_from_the_curb(made):
+    """The foot of the curb gathers snow over some 0.3 m, not farther."""
+    g, houses, plan, _ = made
+    d = depth(g, seasons.make(g, houses, [], "winter", plan=plan, depth=0.05, roads=0))
+    row = lambda z: d[abs(g.z - z).argmin(), 100]
+    assert row(7.9) > 0.06 and row(7.55) == pytest.approx(0.05, abs=0.002)
+
+
+def test_a_ramp_asks_the_fronts_on_its_own_sidewalk():
+    """A front across the street is nearer, but its sidewalk is another piece."""
+    g, _ = street(houses=1)
+    g.S[(g.z >= 5) & (g.z < 6)] = ground.SIDEWALK  # an island in the road, 2 m from the ramp's middle
+    g.S[(g.z[:, None] > 8 + C) & (g.z[:, None] < 10) & (abs(g.x - 12) < 0.6)] = ground.RAMP
+    g.ramps = [SimpleNamespace(id="R", point=(12.0, 8.0), out=(0, 1), run=1.0, width=1.2, slope=0.08)]
+    far = [SimpleNamespace(id=k, outline=shapely.box(x0, 16, x1, 22), levels=SimpleNamespace(open=np.zeros((1, 1), bool), cell=1.0, x0=0.0, z0=0.0))
+           for k, x0, x1 in ((1, 0, 14), (2, 22, 24))]  # the second is 6 m along the sidewalk
+    near = SimpleNamespace(id=3, outline=shapely.box(10, 1, 14, 2), levels=far[0].levels)
+    plan = seasons.lay(g, [*far, near], [])
+    assert {plan.fronts[k] for k in plan.needs[-1]} == {1, 2}
 
 
 def test_a_robot_cannot_see_ice(made):
@@ -241,8 +291,8 @@ def test_a_robot_cannot_see_ice(made):
     s = w["normal"]
     assert (depth(g, s)[s.ice & s.salted] == 0).all()
     hidden = s.ice & ~s.salted
-    ring = binary_dilation(hidden, iterations=2) & ~s.ice & (g.S == ground.ROAD)
-    assert hidden.any() and abs(np.median(depth(g, s)[hidden]) - np.median(depth(g, s)[ring])) < 0.01
+    without = seasons.make(g, made[1], [], "winter", plan=plan, roads=0, ice=False)
+    assert hidden.any() and np.array_equal(s.top, without.top) and np.array_equal(s.ride, without.ride)
     assert np.allclose(s.drag[hidden], s.climb["fresh snow"].drag)  # the wheel still pushes snow
 
 
@@ -326,8 +376,9 @@ def test_the_list_gives_the_values_in_use():
         assert three(rows[f"Drag, {name}" + (" of 5 cm" if name == "fresh snow" else "")]) == pytest.approx(seasons.DRAG[name])
     assert number(rows["Grip, dry concrete"]["normal"]) == seasons.GRIP["dry concrete"][1]
     assert three(rows["Fronts salted"]) == pytest.approx(seasons.SALTED)
-    for what, value in (("Ice on pavement", seasons.ICE_SHARE), ("Snow depth", seasons.DEPTH), ("Wheels sink", seasons.SINK), ("Roads salted", seasons.ROADS),
+    for what, value in (("Ice, where water froze again", seasons.ICE_SHARE), ("Snow depth", seasons.DEPTH), ("Wheels sink", seasons.SINK), ("Roads salted", seasons.ROADS),
                         ("Snow under evergreens", seasons.UNDER_EVERGREEN), ("Packed snow depth", 1 - seasons.SINK), ("Belly above the wheels' ground", seasons.BELLY),
+                        ("Wheels from the middle", max(max(w) for w in reach.WHEELS)), ("Speed of a run-up", reach.SPEED), ("Longest spot with a run-up", reach.SHORT),
                         ("Gutter width", seasons.GUTTER), ("Lane that cars pack", seasons.PARKED), ("Roofs hold snow up to", seasons.STEEP_ROOF)):
         assert number(rows[what]["normal"]) == pytest.approx(value), what
 
@@ -362,7 +413,8 @@ def test_block_fronts(g, real, winter):
 def test_block_ramps_stay_unsalted_more_often(g, winter):
     for r in g.ramps:
         i, j = np.nonzero(g.S == ground.RAMP)
-        own = np.hypot(g.x[j] - r.point[0], g.z[i] - r.point[1]).argsort()[:200]
+        far = np.hypot(g.x[j] - r.point[0], g.z[i] - r.point[1])
+        own = [k for k in far.argsort()[:200] if far[k] < 3]
         c = winter[1]["normal"].salted[i[own], j[own]]
         assert c.all() or not c.any(), r.id
 
@@ -380,10 +432,14 @@ def test_block_shares(g, winter):
     plan, cases = winter
     low, normal, high = (cases[c].within for c in seasons.CASES)
     assert low < normal < high <= 1
-    whole = seasons.connected(g, plan, seasons.make(g, [], [], "summer", plan=plan))
-    parts = [seasons.connected(g, plan, cases[c]) for c in seasons.CASES]
-    assert whole == pytest.approx(1330 / 1870, abs=0.02)  # as the network without snow
-    assert all(p <= min(whole, cases[c].within) + 0.01 for p, c in zip(parts, seasons.CASES))
+
+
+@pytest.mark.network
+def test_block_ice(g, winter):
+    """Near 2% of where it can lie on one real draw too, and counted there."""
+    paved = np.isin(g.S, [ground.SIDEWALK, ground.RAMP])
+    share = np.mean([s.ice[s.salted & paved].mean() for s in winter[1].values()])
+    assert 0.01 < share < 0.03
 
 
 @pytest.mark.network

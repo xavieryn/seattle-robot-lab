@@ -21,7 +21,7 @@ The page in `web/` works without internet and without a build step:
 
 Then open http://localhost:8000. Click two points to measure; "Not real here" lists what is estimated, missing or doubtful.
 
-To make its data again from the public sources: `uv run python -m seattle.export`. Tests: `uv run pytest`, and `node tests/page.mjs` for the page (Node 22 and Chrome; run the export first).
+To make its data again from the public sources: `uv run python -m seattle.export`. Tests: `uv run pytest` (made-up streets), `uv run pytest -m network` (the real block, slower), and `node tests/page.mjs` for the page (Node 22 and Chrome; run the export first).
 
 Every value is marked measured or estimated. This is a simulation, not a safety claim about any real sidewalk or robot.
 

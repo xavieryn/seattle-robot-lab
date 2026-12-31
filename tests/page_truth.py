@@ -13,7 +13,7 @@ from scipy.ndimage import binary_erosion, distance_transform_edt, maximum_filter
 
 ROOT = Path(__file__).parents[1]
 sys.path.insert(0, str(ROOT))
-from seattle import fetch, frame, ground, seasons, things  # noqa: E402
+from seattle import fetch, frame, ground, reach, seasons, things  # noqa: E402
 
 SUN = np.array([0.792, -0.515, 0.327])  # up, east, south, 15:30 on 15 July: worked by hand from declination 21.4, hour angle 33.6
 LOW_SUN = np.array([0.362, -0.004, 0.932])  # 12:20 on 15 January, by hand: declination -21.1, hour angle 0.3
@@ -150,7 +150,7 @@ out["yards"] = some(deep(~things.blocked(low_ground, houses, []) & (S == ground.
 # Winter, normal case: how deep the snow lies at places known without the model, and which fronts are bare
 saved = json.loads((ROOT / "build/manifest.json").read_text())
 streets = {f["attributes"]["COMPKEY"]: f["geometry"] for f in fetch.layer("streets")}
-plan = seasons.lay(low_ground := SimpleNamespace(**vars(low_ground), streets=streets, manifest=saved, ramps=[SimpleNamespace(id=k["id"], point=k["point"], out=k["out"], run=k["run"]) for k in placed]), houses,
+plan = seasons.lay(low_ground := SimpleNamespace(**vars(low_ground), streets=streets, manifest=saved, walks=[], curbs=[], ramps=[SimpleNamespace(id=k["id"], point=k["point"], out=k["out"], run=k["run"]) for k in placed]), houses,
                    [SimpleNamespace(**t) for t in trees])
 season = seasons.make(low_ground, houses, [], "winter", plan=plan)
 salty = set(season.streets)
@@ -197,7 +197,10 @@ fresh = lawn & (rough > 0.5)
 out["bright"], out["dim"] = some(sunny & fresh, 60), some(shade & fresh, 60)
 on_walk = season.salted & (S == ground.SIDEWALK)
 patch = deep(season.ice & on_walk, 0.1)
-out["ice"], out["no_ice"] = some(patch & bare, 60), some(deep(on_walk & ~season.ice, 0.3) & bare, 80)
+out["ice"] = some(patch & bare, 400)
+i, j = np.nonzero(deep(on_walk & ~season.ice, 0.1) & bare)  # bare pavement right beside each
+k = [np.hypot(x[j] - a, z[i] - b).argmin() for a, b, _ in out["ice"]]
+out["beside_ice"] = [[float(x[j[q]]), float(z[i[q]]), float(H[i[q], j[q]]) - low] for q in k]
 walkable = bare & (S == ground.SIDEWALK) & deep(S == ground.SIDEWALK, 0.2) & ~season.ice
 steep = plan.slope * seasons.SLOPE_STEP
 out["climbs"] = some(walkable & deep(steep <= season.grip - season.drag, 0.2), 60)
@@ -217,8 +220,26 @@ for q in b_points[r.choice(len(b_points), 3000, replace=False)]:
     around = b_points[np.hypot(b_points[:, 0] - q[0], b_points[:, 1] - q[1]) < 2]
     if len(around) > 12 and np.ptp(around[:, 2]) < 0.2 and len(out["roofs"]) < 60 and clear_to_sun(q):
         out["roofs"].append([float(q[0]), float(q[1]), float(q[2]) - low])
-make = lambda case="normal", **more: seasons.make(low_ground, houses, [], "winter", case, plan=plan, **more).within
-out["within"] = {c: make(c) for c in seasons.CASES}
-out["mixed"] = [dict(set=dict(salted=a, roads=b, depth=c), within=make(salted=a, roads=b, depth=c))
-                for a, b, c in ((0, 0.5, 0.02), (0.17, 0, 0.035), (0.62, 1, 0.05), (1, 0.3, 0.1), (0.5, 0.5, 0))]
+# Where it gets there and back. The street crossings come from the export, which test_reach checks.
+told = json.loads((ROOT / "web/data/meta.json").read_text())["seasons"]["reach"]["crossings"]
+routes = reach.ways(SimpleNamespace(**vars(low_ground) | dict(ramps=[])), plan)._replace(crossings=[
+    reach.Crossing(c["a"], c["b"], c["curb"], c["mapped"], tuple(c["nodes"]), c["path"]) for c in told])
+
+
+def both(case="normal", climb=0.08, any_corner=False, seed=plan.seed, **more):
+    s = seasons.make(low_ground, houses, [], "winter", case, plan=seasons.draw(plan, seed), **more)
+    got = reach.reach(low_ground, routes, s, climb=climb, any_corner=any_corner)
+    return dict(within=s.within, area=got.area), got
+
+
+out["cases"] = {c: both(c)[0] for c in seasons.CASES}
+out["mixed"] = [dict(set=dict(salted=a, roads=b, depth=c, seed=d, climb=e, corners="any" if f else "mapped"),
+                     **both(salted=a, roads=b, depth=c, seed=d, climb=e, any_corner=f)[0])
+                for a, b, c, d, e, f in ((0, 0.5, 0.02, 3, 0.08, False), (0.17, 0, 0.035, 12, 0.08, True), (0.62, 1, 0.05, 99, 0.1, False),
+                                         (1, 0.3, 0.1, 0, 0.1, True), (0.5, 0.5, 0, 47, 0.08, False))]
+# Places for the picture of the network in winter
+got = both()[1]
+yes, no = np.zeros(H.shape, bool), np.zeros(H.shape, bool)
+yes[tuple(got.cells[got.reached].T)] = no[tuple(got.cells[~got.reached].T)] = True
+out["gets"], out["stuck"] = some(deep(yes, 0.2) & bare, 80), some(deep(no, 0.2) & bare & (label == 1), 80)
 print(json.dumps(out))

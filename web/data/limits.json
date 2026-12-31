@@ -1,5 +1,5 @@
 {
- "version": "56e2785f2abcde2c",
+ "version": "702813b3faf1611e",
  "items": [
   {
    "id": "facades",
@@ -119,7 +119,7 @@
   {
    "id": "winter_what_is_salted_is_a_guess",
    "title": "What is salted is a guess",
-   "text": "We found no survey for Seattle. A front is the sidewalk nearest one building; it is salted as a whole or not at all, and chance picks which. A ramp is salted only if the two fronts nearest to it on its sidewalk are. Roads are salted a whole street at a time: arterials first, but the city marks none here, so 1st Ave N comes first and chance orders the others. Salted ground is wet and bare, without slush. Fronts salted: 50% (low case 30%, high case 75%). Basis: guess; Regina, a city used to snow, reports 86.6% of sidewalks cleared without saying how it was counted (Global News). Roads salted: 50%. Basis: guess, share of road area; whole streets, so the real share is the nearest possible.",
+   "text": "We found no survey for Seattle. A front is the sidewalk nearest one building; it is salted as a whole or not at all, and chance picks which. The page shows one draw of a hundred, a usual one, and how much the others differ. A ramp is salted only if the two fronts nearest to it on its sidewalk are. Roads are salted a whole street at a time: arterials first, but the city marks none here, so 1st Ave N comes first and chance orders the others. Salted ground is wet and bare, without slush. Fronts salted: 50% (low case 30%, high case 75%). Basis: guess; Regina, a city used to snow, reports 86.6% of sidewalks cleared without saying how it was counted (Global News). Roads salted: 50%. Basis: guess, share of road area; whole streets, so the real share is the nearest possible.",
    "links": [
     {
      "name": "Global News",
@@ -130,8 +130,19 @@
   {
    "id": "winter_where_ice_lies_is_a_guess",
    "title": "Where ice lies is a guess",
-   "text": "Ice lies in patches about half a metre wide, on salted sidewalk and in gutters, where water froze again. The robot cannot see it, so the page shows it only in the \"Grip\" view. In gutters of unsalted roads it is under the snow and the wheel pushes that snow too. Ice on pavement: 2%. Basis: guess, share of sidewalk, ramps and gutters; no source. Gutter width: 0.4. Basis: guess, metres.",
+   "text": "Ice lies in patches about half a metre wide, on salted sidewalk and in gutters, where water froze again. It is equally dense wherever it can lie, so less salt means less ice in all. The robot cannot see it, so the page shows it only in the \"Grip\" view. In gutters of unsalted roads it is under the snow and the wheel pushes that snow too. Ice, where water froze again: 2%. Basis: guess, share of salted sidewalk and ramps and of gutters, not of all pavement; no source. Gutter width: 0.4. Basis: guess, metres.",
    "links": []
+  },
+  {
+   "id": "winter_where_the_robot_gets_is_worked_out_from_grip_alone",
+   "title": "Where the robot gets is worked out from grip alone",
+   "text": "It goes in 32 directions. Its wheels need grip to push it up and to keep it from sliding sideways, both at once: the root of (rise plus drag) squared plus (lean) squared may not exceed grip. So it may cross a slope, or zigzag up one, that it cannot climb straight. Grip and drag are the mean under its six wheels, so ice counts only under the wheels that are on it. A place counts if the robot gets there and back. Every wheel is driven, carries the same load and uses all of its grip; motors, balance and turning are not looked at. With a run-up it also takes short steep spots on its speed. Wheels from the middle: 0.25. Basis: guess, metres ahead and beside; no real robot's were found. Speed of a run-up: 1.5. Basis: guess, metres a second; Starship gives about 1.8 at most. Longest spot with a run-up: 2. Basis: guess, metres.",
+   "links": [
+    {
+     "name": "Starship",
+     "url": "https://www.starship.xyz/faq/"
+    }
+   ]
   },
   {
    "id": "winter_snow_depth_is_a_picked_day_not_a_forecast",

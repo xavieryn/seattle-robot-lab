@@ -11,7 +11,7 @@ import shapely
 
 from scipy.ndimage import binary_dilation
 
-from seattle import export, fetch, ground, seasons, things
+from seattle import export, fetch, ground, reach, seasons, things
 
 FILES = {"meta.json", "limits.json", "grid.bin.gz", "ground.bin.gz", "buildings.bin.gz", "network.bin.gz", "snow.bin.gz"}
 
@@ -170,6 +170,17 @@ def test_roofs_that_hold_snow_are_marked():
         assert ((marked[middle] & export.SNOW) > 0).all() == holds and middle.any()
 
 
+def test_snow_is_on_the_right_part_of_a_roof():
+    """Flat to the north, too steep to the south: rows run south, columns east."""
+    h = np.repeat([[5.0], [5.0], [5.0], [5.0], [7.0], [9.0], [11.0], [13.0], [15.0]], 4, axis=1)
+    b = house(h)
+    t, kind = export.building_mesh(b, FLAT)
+    marked = export.with_snow(b, t, kind)
+    roof = kind != export.WALL
+    z = t[:, :, 2].mean(1) - b.levels.z0
+    assert ((marked[roof & (z < 3)] & export.SNOW) > 0).all() and not (marked[roof & (z > 4.2) & (z < 6)] & export.SNOW).any()
+
+
 def test_open_ground_has_no_roof():
     opened = np.zeros((4, 6), bool)
     opened[1:3, :2] = True
@@ -180,9 +191,9 @@ def test_open_ground_has_no_roof():
 
 
 @pytest.fixture(scope="session")
-def written(g, real, winter, tmp_path_factory):
+def written(g, real, winter, routes, tmp_path_factory):
     out = tmp_path_factory.mktemp("data")
-    export.write(g, *real[:2], out=out, plan=winter[0])
+    export.write(g, *real[:2], out=out, plan=winter[0], routes=routes)
     return out
 
 
@@ -228,20 +239,23 @@ def test_network_file_is_usable_at(g, written):
 
 
 @pytest.mark.network
-def test_snow_file_gives_every_season(g, winter, written):
+def test_snow_file_gives_every_season(g, winter, routes, written):
     """What the page works out from the file is what seasons.make says, for any depth and any share salted."""
     plan, meta = export.read_snow(written), json.loads((written / "meta.json").read_text())["seasons"]
     own, cases = winter
     assert np.allclose(plan.drape, own.drape, atol=1e-6) and np.allclose(plan.cover, own.cover, atol=1e-6)
-    for k in ("zone", "ice", "slope"):
+    for k in ("zone", "freezes", "pattern", "slope", "uphill"):
         assert np.array_equal(getattr(plan, k), getattr(own, k)), k
-    for k in ("needs", "order", "fronts", "streets", "road_order", "road_cells"):
+    for k in ("needs", "order", "fronts", "streets", "rank", "road_order", "road_cells", "shift", "seed"):
         assert getattr(plan, k) == getattr(own, k), k
     assert [w["depth"] for w in meta["winter"]] == [0.02, 0.05] and all(len(w["table"]) == 27 for w in meta["winter"])
     for case in seasons.CASES:
         s, row = cases[case], meta["winter"][0]["cases"][case]
         assert row["within"] == pytest.approx(s.within, abs=5e-4) and (row["fronts"], row["streets"]) == (len(s.fronts), s.streets)
-        assert row["connected"] == pytest.approx(seasons.connected(g, own, s), abs=5e-4)
+        assert row["connected"] == pytest.approx(reach.reach(g, routes, s).share, abs=5e-4)
+        assert row["salted"] == pytest.approx(s.area, abs=5e-4)
+        low, middle, high = row["spread"]["connected"]
+        assert low <= middle <= high and row["connected"] <= row["run_up"] + 1e-9
         assert {n: r["share"] for n, r in row["surfaces"].items()} == pytest.approx({n: q.share for n, q in s.climb.items()}, abs=5e-4)
         assert row["within"] >= meta["winter"][1]["cases"][case]["within"]  # deeper snow is never easier
 

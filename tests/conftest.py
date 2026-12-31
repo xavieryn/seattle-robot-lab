@@ -5,7 +5,7 @@ import pickle
 import numpy as np
 import pytest
 
-from seattle import fetch, ground, seasons, things
+from seattle import fetch, ground, reach, seasons, things
 
 
 def pytest_configure(config):
@@ -58,6 +58,12 @@ def winter(g, real, tmp_path_factory):
         plan = seasons.lay(g, *real[:2])
         return plan, {c: seasons.make(g, *real[:2], "winter", c, plan=plan) for c in seasons.CASES}
     return once(tmp_path_factory, "winter", do)
+
+
+@pytest.fixture(scope="session")
+def routes(g, winter, tmp_path_factory):
+    """Where the robot can go on the block, before the season decides."""
+    return once(tmp_path_factory, "routes", lambda: reach.ways(g, winter[0]))
 
 
 def pytest_collection_modifyitems(items):

@@ -4,7 +4,7 @@ A season is four grids on the ground: the surface sensors see, the one wheels re
 Every number here is listed in docs/ASSUMPTIONS.md with its source or the word "guess"; tests compare the two.
 """
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import NamedTuple
 
@@ -12,7 +12,7 @@ import numpy as np
 import shapely
 from scipy.ndimage import distance_transform_edt, gaussian_filter, label, uniform_filter
 
-from seattle import ground, things
+from seattle import things
 from seattle.ground import CELL, CURB, RAMP, ROAD, SIDEWALK
 
 CASES = "low", "normal", "high"  # low is worst for the robot: least grip, most drag, fewest fronts salted
@@ -33,7 +33,8 @@ DEPTH, DEEPEST = 0.02, 0.10  # metres of fresh snow
 BELLY = 0.06  # metres from the wheels' ground to the robot's belly
 SINK = 0.8  # of the depth, 1 - 100 / 500 kg/m3; what wheels leave behind is also how deep packed snow lies
 UNDER_EVERGREEN = 0.5  # of the snow is missing there
-ICE_SHARE = 0.02  # of sidewalk, ramps and gutters
+ICE_SHARE = 0.02  # of the pavement where water froze again: salted sidewalk and ramps, and gutters
+ICE_TILE = 512  # cells of 0.1 m; the pattern repeats after that, and a draw moves it
 ICE_SIZE = 0.3  # metres, sigma of the pattern: patches are about half a metre wide
 GUTTER = 0.4  # metres from the curb
 PARKED = 2.4  # metres from the curb that cars do not drive on
@@ -42,6 +43,7 @@ STEEP_ROOF = 45  # degrees; steeper holds no snow
 
 DRAPE_STEP, COVER_STEP = 0.001, 0.005  # of the two grids that depths come from
 SLOPE_STEP = 0.0025  # slopes are rounded up to this
+SEED = 83  # the draw on show: of 100, the one whose worst number is nearest to the middle, see reach.draws()
 WHEELBASE = 0.7  # metres, square over which a slope is taken: about the robot
 ASSUMPTIONS = Path(__file__).resolve().parent.parent / "docs" / "ASSUMPTIONS.md"
 
@@ -55,7 +57,9 @@ class Limit(NamedTuple):
 
 @dataclass
 class Plan:
-    """What does not change with the case or the depth: where snow can lie, who salts what and in which order, where ice forms first."""
+    """What does not change with the case or the depth: where snow can lie, who salts what and in which order, where ice can form.
+
+    The orders and the place of the ice pattern are one draw, see draw()."""
     drape: np.ndarray  # metres the ground lies below its surroundings: that much more snow, or less, within limits
     cover: np.ndarray  # share of the snow that reaches the ground: 0 under roofs, less under evergreens
     zone: np.ndarray  # 0: nobody salts; then `needs`, from 1; then two for each street: beside the curb, and packed by cars
@@ -63,11 +67,20 @@ class Plan:
     fronts: list  # building ids
     order: list  # fronts, as numbers in `fronts`, in the order they are salted as the share grows
     streets: list  # names
-    road_order: list  # the same for streets
+    rank: list  # of each street: salted before those of a higher one
+    road_order: list  # streets in the order they are salted
     road_cells: list  # cells of each street
-    ice: np.ndarray  # 0: never; otherwise the higher the sooner
-    slope: np.ndarray  # of road, sidewalk and ramp in SLOPE_STEP
-    seed: int
+    freezes: np.ndarray  # where ice can lie: sidewalk, ramps and gutters
+    pattern: np.ndarray  # ICE_TILE square of 0.1 m cells: ice there or not
+    slope: np.ndarray  # of road, sidewalk and ramp in SLOPE_STEP, straight up
+    uphill: np.ndarray  # the way that is, 256 to a full turn, from east by south
+    shift: tuple = (0, 0)  # of the pattern, in cells of 0.1 m
+    seed: int = 0
+
+    def ice(self):
+        """Where water has frozen, if it was salted or is a gutter."""
+        at = [(np.arange(m // 2) + d) % ICE_TILE for m, d in zip(self.freezes.shape, self.shift)]
+        return _blocks(self.pattern[np.ix_(*at)]) & self.freezes
 
     def snow(self, depth):
         """Metres of fresh snow everywhere, before cars and salt, when `depth` lies on open flat ground."""
@@ -91,6 +104,7 @@ class Season:
     ice: np.ndarray
     surface: np.ndarray  # one of SURFACES
     fronts: list  # ids of the buildings whose front is salted
+    area: float  # share of sidewalk and ramps that is salted
     streets: list  # names of the salted ones
     belly: np.ndarray  # where the snow left beside the wheels reaches the belly
     climb: dict  # surface name: Limit
@@ -107,7 +121,7 @@ def _any(a):
 
 
 def _steepness(H, on):
-    """Slope of the best plane through the cells of `on` within WHEELBASE, in SLOPE_STEP rounded up; 0 elsewhere."""
+    """The best plane through the cells of `on` within WHEELBASE, by 2 x 2 cells: slope in SLOPE_STEP rounded up, 0 elsewhere, and the way up."""
     m = len(H) // 2
     four = lambda a: a.reshape(m, 2, m, 2).sum((1, 3))
     w = four(on.astype(float))
@@ -124,9 +138,10 @@ def _steepness(H, on):
     det = xx * zz - xz**2
     ok = (w > 0) & (det > 1e-7)  # a strip one cell wide has no slope across
     safe = np.where(ok, det, 1)
-    slope = np.hypot(xh * zz - zh * xz, zh * xx - xh * xz) / safe
+    east, south = (xh * zz - zh * xz) / safe, (zh * xx - xh * xz) / safe
+    slope = np.hypot(east, south)
     code = np.ceil(np.round(np.where(ok, slope, 0) / SLOPE_STEP, 2)).clip(0, 255).astype(np.uint8)
-    return np.where(on, _blocks(code), 0).astype(np.uint8)
+    return code, np.round(np.arctan2(south, east) / (2 * np.pi) * 256).astype(int).astype(np.uint8)  # 256 is 0 again
 
 
 def _zones(g, buildings):
@@ -157,8 +172,8 @@ def _zones(g, buildings):
     return zone, needs, ids
 
 
-def _roads(g, zone, first, rng):
-    """Add the streets to `zone`, from `first` on: (names, order, cells of each). A road cell belongs to the nearest street line."""
+def _roads(g, zone, first):
+    """Add the streets to `zone`, from `first` on: (names, order but for chance, cells of each). A road cell belongs to the nearest street line."""
     i, j = np.nonzero(g.S == ROAD)
     known = g.manifest.get("street_names", {})
     lines = [(known.get(str(k), (str(k), 0)), line) for k, line in g.streets.items()] or [(("", 0), shapely.Point(0, 0))]
@@ -170,14 +185,12 @@ def _roads(g, zone, first, rng):
     zone[i, j] = first + 2 * of + driven[i, j]
     assert first + 2 * len(names) <= 256
     arterial = {name: max(c for (other, c), _ in lines if other == name) for name in names}
-    chance = rng.permutation(len(names))
-    order = sorted(range(len(names)), key=lambda k: (not arterial[names[k]], names[k] != FIRST_STREET, chance[k]))
-    return names, order, np.bincount(of, minlength=len(names)).tolist()
+    rank = [(not arterial[name]) * 2 + (name != FIRST_STREET) for name in names]
+    return names, rank, np.bincount(of, minlength=len(names)).tolist()
 
 
-def lay(g, buildings, trees, seed=0):
+def lay(g, buildings, trees, seed=SEED):
     """The Plan for this ground. It is the slow part, so it can be given to make()."""
-    rng = np.random.default_rng(seed)
     road, pavement = g.S == ROAD, np.isin(g.S, [SIDEWALK, RAMP])
     # Snow rounds off steps: less on an edge, more at its foot
     H = g.H.astype(float)
@@ -192,28 +205,25 @@ def lay(g, buildings, trees, seed=0):
     cover = (cover / COVER_STEP).round() * COVER_STEP
     zone, needs, ids = _zones(g, buildings)
 
-    # Ice forms first where a smooth random pattern is highest: share of paved cells above, as 1 to 255, finest at the top
     curb = distance_transform_edt(g.S != CURB) * CELL if (g.S == CURB).any() else np.full(g.S.shape, np.inf)
-    may = (pavement | road) & _blocks(_any(pavement | (road & (curb <= GUTTER))))  # by 2 x 2 cells, like the slope
-    m = len(g.S) // 2
-    pattern = _blocks(gaussian_filter(rng.standard_normal((m, m)), ICE_SIZE / (2 * CELL)))
-    ice = np.zeros(g.S.shape, np.uint8)
-    if may.any():
-        v = pattern[may]
-        above = 1 - np.searchsorted(np.sort(v), v, side="right") / len(v)
-        ice[may] = 1 + (254 * (1 - np.sqrt(above))).round()
-    slope = _blocks(_any(np.maximum(_steepness(H, pavement), _steepness(H, road)))) * (pavement | road)
-    order = rng.permutation(len(ids)).tolist()
-    streets, road_order, road_cells = _roads(g, zone, len(needs) + 1, rng)
-    return Plan(drape=drape.astype(np.float32), cover=cover.astype(np.float32), zone=zone, needs=needs, fronts=ids, order=order,
-                streets=streets, road_order=road_order, road_cells=road_cells, ice=ice,
-                slope=slope, seed=seed)
+    freezes = (pavement | road) & _blocks(_any(pavement | (road & (curb <= GUTTER))))  # by 2 x 2 cells, like the slope
+    wave = gaussian_filter(np.random.default_rng(0).standard_normal((ICE_TILE, ICE_TILE)), ICE_SIZE / (2 * CELL), mode="wrap")
+    (walk, up), (drive, over) = _steepness(H, pavement), _steepness(H, road)
+    walk, drive = walk * _any(pavement), drive * _any(road)
+    slope, uphill = (_blocks(a) * (pavement | road) for a in (np.maximum(walk, drive), np.where(walk >= drive, up, over)))
+    streets, rank, road_cells = _roads(g, zone, len(needs) + 1)
+    return draw(Plan(drape=drape.astype(np.float32), cover=cover.astype(np.float32), zone=zone, needs=needs, fronts=ids, order=[],
+                     streets=streets, rank=rank, road_order=[], road_cells=road_cells, freezes=freezes,
+                     pattern=wave > np.quantile(wave, 1 - ICE_SHARE), slope=slope, uphill=uphill), seed)
 
 
-def ice_from(count, whole):
-    """Lowest pattern value that is ice, so that ice covers ICE_SHARE of `whole` cells. count[v]: cells with value v where ice may lie."""
-    above = np.cumsum(count[::-1])[::-1][1:]  # from value 1 up
-    return 1 + int(np.abs(above - ICE_SHARE * whole).argmin())
+def draw(plan, seed):
+    """The same plan with other luck: who salts first, and where the ice pattern lies."""
+    rng = np.random.default_rng(seed)
+    order = rng.permutation(len(plan.fronts)).tolist()
+    chance = rng.permutation(len(plan.streets))
+    return replace(plan, order=order, road_order=sorted(range(len(plan.streets)), key=lambda k: (plan.rank[k], chance[k])),
+                   shift=tuple(rng.integers(0, ICE_TILE, 2).tolist()), seed=seed)
 
 
 def _salting(plan, share, roads):
@@ -256,10 +266,10 @@ def _steps(climb):
     return np.array([max(int(np.floor(climb[n].climb / SLOPE_STEP + 1e-6)), -1) for n in NAMES])
 
 
-def make(g, buildings, trees, name, case="normal", seed=0, plan=None, salted=None, roads=ROADS, depth=DEPTH):
+def make(g, buildings, trees, name, case="normal", seed=SEED, plan=None, salted=None, roads=ROADS, depth=DEPTH, ice=True):
     """The season on this ground. `salted` is a share of fronts, if not the one of the case; `roads` of road area; `depth` in metres.
 
-    `plan` is lay() for the same ground, buildings, trees and seed, if it is there already.
+    Without `ice` there is none, to see how much rests on it. `plan` is lay() for the same ground, buildings, trees and seed, if it is there already.
     """
     if (name not in ("summer", "winter") or case not in CASES or (salted is not None and not 0 <= salted <= 1)
             or not 0 <= roads <= 1 or not 0 <= depth <= DEEPEST):
@@ -273,11 +283,10 @@ def make(g, buildings, trees, name, case="normal", seed=0, plan=None, salted=Non
     if name == "summer":
         only = {NAMES[DRY]: limits[NAMES[DRY]]}
         return Season(name, case, H.copy(), H.copy(), np.full_like(H, GRIP["dry concrete"][k]), np.zeros_like(H), no, no.copy(),
-                      np.zeros(g.S.shape, np.uint8), [], [], no.copy(), only, only[NAMES[DRY]].share)
+                      np.zeros(g.S.shape, np.uint8), [], 0.0, [], no.copy(), only, only[NAMES[DRY]].share)
     done, streets, zones = _salting(plan, SALTED[k] if salted is None else salted, roads)
     clear = zones[plan.zone]
-    may = plan.ice * (clear | ((g.S == ROAD) & (plan.ice > 0)))
-    ice = (may > 0) & (may >= ice_from(np.bincount(may.ravel(), minlength=256), (plan.ice > 0).sum()))
+    ice = plan.ice() & (clear | (g.S == ROAD)) if ice else no
     packed = plan.packed()[plan.zone]
     surface = np.full(g.S.shape, FRESH, np.uint8)
     surface[packed] = PACKED
@@ -289,33 +298,19 @@ def make(g, buildings, trees, name, case="normal", seed=0, plan=None, salted=Non
     sunk = np.where(packed, 0, SINK * snow).astype(np.float32)
     grip, pull = (np.array([getattr(limits[n], q) for n in NAMES], np.float32)[surface] for q in ("grip", "drag"))
     can = plan.slope[walk] <= _steps(limits)[surface[walk]]
-    return Season(name, case, H + snow, H + (snow - sunk), grip, pull, clear, ice, surface, [plan.fronts[f] for f in sorted(done)],
+    return Season(name, case, H + snow, H + (snow - sunk), grip, pull, clear, ice, surface, [plan.fronts[f] for f in sorted(done)], float(clear[walk].mean()) if walk.any() else 0.0,
                   [plan.streets[q] for q in sorted(streets)], sunk > BELLY, {n: limits[n] for n in NAMES[WET:]},
                   float(can.mean()) if can.size else 0.0)
-
-
-def connected(g, plan, season, climb=0.08):
-    """Share of sidewalk and ramps in the largest piece the robot can cover when places too steep for the grip there are closed.
-
-    As the network without snow: ROBOT wide, crossing only at corners with a city ramp, curbs up to `climb` metres.
-    """
-    walk = np.isin(g.S, [SIDEWALK, RAMP])
-    can = _steps({n: Limit(0, 0, -1, 0) for n in NAMES} | season.climb)
-    closed = (walk | (g.S == ROAD)) & (plan.slope > can[season.surface])
-    parts = ground._join(g, ground._pavement(g, closed, np.inf), climb, why=False).parts
-    return float(parts[0].area / (walk.sum() * CELL**2)) if parts else 0.0
 
 
 def table(g, plan, depth=DEPTH):
     """Every mix of grip, drag and share salted at one depth: climb on fresh snow, and share of the sidewalk within the robot's reach."""
     walk = np.isin(g.S, [SIDEWALK, RAMP])
-    slope, zone, ice, rows = plan.slope[walk], plan.zone[walk], plan.ice[walk], []
-    gutter = np.bincount(plan.ice[(g.S == ROAD) & (plan.ice > 0)], minlength=256)
-    steepness, whole = np.bincount(slope, minlength=256), (plan.ice > 0).sum()
+    slope, zone, ice, rows = plan.slope[walk], plan.zone[walk], plan.ice()[walk], []
+    steepness = np.bincount(slope, minlength=256)
     for c, share in enumerate(SALTED):
         clear = _salting(plan, share, ROADS)[2][zone]
-        level = ice_from(gutter + np.bincount(ice[clear], minlength=256), whole)
-        surface = np.where(clear, np.where(ice >= level, ICE, WET), FRESH)
+        surface = np.where(clear, np.where(ice, ICE, WET), FRESH)
         for a in range(3):
             for b in range(3):
                 limits = _limits(steepness, (a, b), depth)

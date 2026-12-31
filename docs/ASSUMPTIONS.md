@@ -28,7 +28,7 @@ Drag is a share of the load on each wheel, on every wheel. It was measured on a 
 | Drag, ice | 0 | 0 | 0 | guess: small beside the others |
 
 ### What is salted is a guess
-We found no survey for Seattle. A front is the sidewalk nearest one building; it is salted as a whole or not at all, and chance picks which. A ramp is salted only if the two fronts nearest to it on its sidewalk are. Roads are salted a whole street at a time: arterials first, but the city marks none here, so 1st Ave N comes first and chance orders the others. Salted ground is wet and bare, without slush.
+We found no survey for Seattle. A front is the sidewalk nearest one building; it is salted as a whole or not at all, and chance picks which. The page shows one draw of a hundred, a usual one, and how much the others differ. A ramp is salted only if the two fronts nearest to it on its sidewalk are. Roads are salted a whole street at a time: arterials first, but the city marks none here, so 1st Ave N comes first and chance orders the others. Salted ground is wet and bare, without slush.
 
 | What | Low | Normal | High | Basis |
 |---|---|---|---|---|
@@ -36,12 +36,21 @@ We found no survey for Seattle. A front is the sidewalk nearest one building; it
 | Roads salted | 50% | 50% | 50% | guess, share of road area; whole streets, so the real share is the nearest possible |
 
 ### Where ice lies is a guess
-Ice lies in patches about half a metre wide, on salted sidewalk and in gutters, where water froze again. The robot cannot see it, so the page shows it only in the "Grip" view. In gutters of unsalted roads it is under the snow and the wheel pushes that snow too.
+Ice lies in patches about half a metre wide, on salted sidewalk and in gutters, where water froze again. It is equally dense wherever it can lie, so less salt means less ice in all. The robot cannot see it, so the page shows it only in the "Grip" view. In gutters of unsalted roads it is under the snow and the wheel pushes that snow too.
 
 | What | Low | Normal | High | Basis |
 |---|---|---|---|---|
-| Ice on pavement | 2% | 2% | 2% | guess, share of sidewalk, ramps and gutters; no source |
+| Ice, where water froze again | 2% | 2% | 2% | guess, share of salted sidewalk and ramps and of gutters, not of all pavement; no source |
 | Gutter width | 0.4 | 0.4 | 0.4 | guess, metres |
+
+### Where the robot gets is worked out from grip alone
+It goes in 32 directions. Its wheels need grip to push it up and to keep it from sliding sideways, both at once: the root of (rise plus drag) squared plus (lean) squared may not exceed grip. So it may cross a slope, or zigzag up one, that it cannot climb straight. Grip and drag are the mean under its six wheels, so ice counts only under the wheels that are on it. A place counts if the robot gets there and back. Every wheel is driven, carries the same load and uses all of its grip; motors, balance and turning are not looked at. With a run-up it also takes short steep spots on its speed.
+
+| What | Low | Normal | High | Basis |
+|---|---|---|---|---|
+| Wheels from the middle | 0.25 | 0.25 | 0.25 | guess, metres ahead and beside; no real robot's were found |
+| Speed of a run-up | 1.5 | 1.5 | 1.5 | guess, metres a second; [Starship](https://www.starship.xyz/faq/) gives about 1.8 at most |
+| Longest spot with a run-up | 2 | 2 | 2 | guess, metres |
 
 ### Snow depth is a picked day, not a forecast
 One fresh fall lies evenly on open ground. Steps are rounded off, so there is more snow in gutters and less on edges. Wheels sink most of the way in. No wind, slush, thaw or footprints. The depth is a setting, from 0 to 10 cm. The light is that of 15 January at midday, and trees that drop their leaves are bare; the shape of their twigs is ours.

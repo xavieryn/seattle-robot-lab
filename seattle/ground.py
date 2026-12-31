@@ -492,7 +492,33 @@ def _pavement(g, closed, max_ramp_slope):
     cells = np.split(every[order], np.searchsorted(of[order], np.arange(1, n + 1)))  # by island, 0 is empty
     centres = np.nonzero(islands)
     tree = cKDTree(np.column_stack([g.x[centres[1]], g.z[centres[0]]]))
-    return SimpleNamespace(closed=closed, ramps=ramps, tree=tree, of=islands[centres], n=n, cells=cells, area=float(pavement.sum()) * CELL**2)
+    return SimpleNamespace(closed=closed, ramps=ramps, tree=tree, of=islands[centres], n=n, cells=cells, area=float(pavement.sum()) * CELL**2,
+                           islands=islands, every=every, home=nearest[:, every[:, 0], every[:, 1]].T)
+
+
+class End(NamedTuple):
+    """Where a crossing can start: at the foot of a ramp, or off the curb at a corner."""
+    name: str
+    foot: np.ndarray  # in the road
+    inner: np.ndarray  # on the sidewalk
+    island: int  # 0 if the robot's centre cannot be near `inner`
+    curb: float  # metres to climb, 0 at a ramp
+    measured: bool
+    mapped: bool  # the city has a ramp at this corner
+
+
+def _ends(g, on, corners=True):
+    def island(xy, reach):
+        far, k = on.tree.query(xy, distance_upper_bound=reach)
+        return int(on.of[k]) if np.isfinite(far) else 0
+
+    ends = []
+    for r in on.ramps:
+        inner = np.array(r.point) + r.run / 2 * np.array(r.out)
+        ends.append(End(r.id, np.array(r.point) - ROLL_OFF * np.array(r.out), inner, island(inner, ROBOT), 0.0, True, True))
+    for name, foot, inner, h, measured, mapped in _corners(g) if corners else ():
+        ends.append(End(name, foot, inner, island(inner, 1.0), h, measured, mapped))
+    return ends
 
 
 def _join(g, on, climb, any_corner=False, measured_only=False, higher=0.0, why=True):
@@ -507,18 +533,15 @@ def _join(g, on, climb, any_corner=False, measured_only=False, higher=0.0, why=T
     if not on.n:
         return Network([], [], on.area, steps)
 
-    def island(xy, reach):
-        far, k = on.tree.query(xy, distance_upper_bound=reach)
-        return int(on.of[k]) if np.isfinite(far) else 0
-
-    ends = [(r.id, np.array(r.point) - ROLL_OFF * np.array(r.out), island(np.array(r.point) + r.run / 2 * np.array(r.out), ROBOT))
-            for r in on.ramps]
-    ramp_of = {name: k for name, _, k in ends}
-    for name, foot, inner, h, measured, mapped in _corners(g) if climb else ():
-        h = max(h + higher, 0.0)
-        if h <= climb and (measured or not measured_only) and (mapped or any_corner):
-            ends.append((name, foot, island(inner, 1.0)))
-            steps[name] = "curb height", h
+    ends = []
+    for e in _ends(g, on, corners=bool(climb)):
+        if e.name not in steps:
+            h = max(e.curb + higher, 0.0)
+            if h > climb or (measured_only and not e.measured) or not (e.mapped or any_corner):
+                continue
+            steps[e.name] = "curb height", h
+        ends.append((e.name, e.foot, e.island))
+    ramp_of = {name: k for name, _, k in ends if steps[name][0] == "ramp slope"}
 
     links, crossings = list(range(on.n + 1)), []
 

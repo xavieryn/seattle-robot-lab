@@ -17,7 +17,7 @@ import shapely
 from scipy.interpolate import RegularGridInterpolator
 from scipy.ndimage import distance_transform_edt, maximum_filter
 
-from seattle import curbs, fetch, frame, ground, seasons, things
+from seattle import curbs, fetch, frame, ground, reach, seasons, things
 
 OUT = Path(__file__).resolve().parent.parent / "web" / "data"
 STEP = 0.002  # metres, of the heights in the file
@@ -25,6 +25,7 @@ STAMP = 16  # letters of the stamp at the end of every file
 ROOF, ROOF_FILLED, WALL = range(3)
 SNOW = 4  # added to the kind of a roof triangle that holds snow
 SHOWN = 0.02, 0.05  # metres of snow whose results are worked out in full
+HOME = 7  # cells, farthest from a covered cell to where the robot is
 CLIMBS = 0.08, 0.10  # metres, the robot's choices on the page
 ANY_RAMP = 0.30  # steeper than every ramp here
 FINE, COARSE = 0.01, 0.015  # metres the drawn ground may miss the grid: pavement, and the rest
@@ -283,6 +284,7 @@ def stamp(g, buildings, trees):
     for file in sorted(Path(__file__).parent.glob("*.py")):
         code.update(file.read_bytes())
     code.update(seasons.ASSUMPTIONS.read_bytes())
+    code.update(reach.DRAWS.read_bytes())
     for a in (g.H, g.S, g.Q):
         code.update(a.tobytes())
     code.update(json.dumps([[b.id, b.base, b.eave, b.ridge, b.outline.wkt] for b in buildings] + [list(t) for t in trees], default=str).encode())
@@ -357,35 +359,60 @@ def read_snow(folder):
     meta = json.loads((Path(folder) / "meta.json").read_text())
     n, meta = meta["grid"]["n"], meta["seasons"]
     raw = np.frombuffer(gzip.decompress((Path(folder) / "snow.bin.gz").read_bytes()), np.uint8)[:-STAMP]
-    rows = [np.cumsum(raw[o:o + k * k].reshape(k, k), axis=1, dtype=np.uint8) for o, k in
-            ((0, n), (n * n, n), (2 * n * n, n), (3 * n * n, n // 2), (3 * n * n + n * n // 4, n // 2))]
+    rows, at = [], 0
+    for k in (n, n, n, n, n // 2, n // 2, n // 2, n // 2, seasons.ICE_TILE):
+        rows.append(np.cumsum(raw[at:at + k * k].reshape(k, k), axis=1, dtype=np.uint8))
+        at += k * k
     S = read_grid(folder)[1]
-    ice, slope = (np.where(np.isin(S, [ground.ROAD, ground.SIDEWALK, ground.RAMP]), seasons._blocks(a), 0) for a in rows[3:])
+    paved = np.isin(S, [ground.ROAD, ground.SIDEWALK, ground.RAMP])
+    slope, uphill, freezes = (seasons._blocks(a) * paved for a in rows[4:7])
     return seasons.Plan(drape=((rows[0].astype(int) - meta["drape_zero"]) * meta["drape_step"]).astype(np.float32),
-                        cover=(rows[1] * meta["cover_step"]).astype(np.float32), zone=rows[2], ice=ice, slope=slope,
-                        **{k: meta[k] for k in ("needs", "fronts", "order", "streets", "road_order", "road_cells", "seed")})
+                        cover=(rows[1] * meta["cover_step"]).astype(np.float32), zone=rows[2], freezes=freezes > 0, pattern=rows[8] > 0,
+                        slope=slope, uphill=uphill, shift=tuple(meta["draws"][meta["seed"]]["shift"]),
+                        **{k: meta["draws"][meta["seed"]][k] for k in ("order", "road_order")},
+                        **{k: meta[k] for k in ("needs", "fronts", "streets", "rank", "road_cells", "seed")})
 
 
-def _snow(g, buildings, trees, plan):
+def _snow(g, buildings, trees, plan, routes):
     """(arrays of snow.bin.gz, their part of meta.json)."""
     # Slope and ice are kept by 2 x 2 cells; which of the cells they count for is in the surface grid.
-    change = lambda a: np.diff(a, axis=1, prepend=np.uint8(0))
-    spread = [seasons._any(plan.ice), seasons._any(plan.slope)]
+    change = lambda a: np.diff(a.astype(np.uint8), axis=1, prepend=np.uint8(0))
+    drawn = reach.draws()
+
+    def get(s, **more):
+        return round(reach.reach(g, routes, s, **more).share, 4)
 
     def row(name, case, depth):
         s = seasons.make(g, buildings, trees, name, case, plan=plan, depth=depth)
-        return dict(fronts=len(s.fronts), streets=s.streets, within=round(s.within, 4), connected=round(seasons.connected(g, plan, s), 4),
-                    surfaces={k: dict(grip=v.grip, drag=v.drag, climb=v.climb, share=round(v.share, 4)) for k, v in s.climb.items()})
+        out = dict(fronts=len(s.fronts), salted=round(s.area, 4), streets=s.streets, within=round(s.within, 4), connected=get(s),
+                   surfaces={k: dict(grip=v.grip, drag=v.drag, climb=v.climb, share=round(v.share, 4)) for k, v in s.climb.items()})
+        if name == "winter":
+            bare = seasons.make(g, buildings, trees, name, case, plan=plan, depth=depth, ice=False)
+            out |= dict(no_ice=get(bare), run_up=get(s, run_up=True), spread={k: [round(float(v), 4) for v in np.percentile(
+                [q[k] for q in drawn[case][str(depth)]], (5, 50, 95))] for k in ("within", "connected", "salted")})
+        return out
     zero = round(0.7 * seasons.DEEPEST / seasons.DRAPE_STEP)
     winter = [dict(depth=d, cases={c: row("winter", c, d) for c in seasons.CASES},
                    table=[q | dict(climb=round(q["climb"], 4), within=round(q["within"], 4)) for q in seasons.table(g, plan, d)]) for d in SHOWN]
+    luck = [seasons.draw(plan, k) for k in range(reach.SEEDS)]
+    # Where the robot can be: islands by block, and for each cell of pavement the way to the nearest such place
+    n, islands, home = len(g.S), np.zeros((len(g.S) // 2,) * 2, np.uint8), np.zeros(g.S.shape, np.uint8)
+    islands[tuple((routes.cells // 2).T)] = routes.island
+    far = routes.nearest - routes.walk
+    assert np.abs(far).max() <= HOME and routes.island.max() < 256
+    home[tuple(routes.walk.T)] = 1 + (far[:, 0] + HOME) * (2 * HOME + 1) + far[:, 1] + HOME
+    way = dict(steps=reach.STEPS.tolist(), wheels=reach.WHEELS, home=HOME, total=round(routes.total, 4), speed=reach.SPEED, short=reach.SHORT,
+               crossings=[dict(a=c.a, b=c.b, ends=[_end(g, c.a), _end(g, c.b)], curb=c.curb, mapped=bool(c.mapped), nodes=[int(k) for k in c.nodes], path=c.path)
+                          for c in routes.crossings if c.curb <= max(CLIMBS)])
     meta = dict(drape_step=seasons.DRAPE_STEP, drape_zero=zero, cover_step=seasons.COVER_STEP, slope_step=seasons.SLOPE_STEP, names=seasons.NAMES,
-                needs=plan.needs, order=plan.order, fronts=plan.fronts, streets=plan.streets, road_order=plan.road_order,
-                road_cells=plan.road_cells, seed=plan.seed, salted=seasons.SALTED, roads=seasons.ROADS, depth=seasons.DEPTH, deepest=seasons.DEEPEST,
+                needs=plan.needs, fronts=plan.fronts, streets=plan.streets, rank=plan.rank, road_cells=plan.road_cells, seed=plan.seed,
+                draws=[dict(order=p.order, road_order=p.road_order, shift=p.shift) for p in luck], tile=seasons.ICE_TILE,
+                salted=seasons.SALTED, roads=seasons.ROADS, depth=seasons.DEPTH, deepest=seasons.DEEPEST,
                 ice_share=seasons.ICE_SHARE, sink=seasons.SINK, belly=seasons.BELLY, grip=seasons.GRIP, drag=seasons.DRAG,
-                drag_depth=seasons.DRAG_DEPTH, summer=row("summer", "normal", 0), winter=winter)
-    return [change(((plan.drape / seasons.DRAPE_STEP).round() + zero).astype(np.uint8)), change((plan.cover / seasons.COVER_STEP).round().astype(np.uint8)),
-            change(plan.zone), *map(change, spread)], meta
+                drag_depth=seasons.DRAG_DEPTH, summer=row("summer", "normal", 0), winter=winter, reach=way)
+    return [change(((plan.drape / seasons.DRAPE_STEP).round() + zero)), change((plan.cover / seasons.COVER_STEP).round()),
+            change(plan.zone), change(home), *(change(seasons._any(a)) for a in (plan.slope, plan.uphill, plan.freezes)), change(islands),
+            change(plan.pattern)], meta
 
 
 def edge_error(g, streets):
@@ -484,7 +511,7 @@ def _end(g, name):
     return [round(float(v), 2) for v in next(r.point for r in g.ramps if r.id == name)]
 
 
-def write(g, buildings, trees, out=OUT, plan=None):
+def write(g, buildings, trees, out=OUT, plan=None, routes=None):
     out = Path(out)
     out.mkdir(parents=True, exist_ok=True)
     n = len(g.x)
@@ -499,7 +526,7 @@ def write(g, buildings, trees, out=OUT, plan=None):
     allowed = np.pad(np.where(np.isin(g.S, [ground.VERGE, ground.YARD, ground.BUILDING]), COARSE, FINE), ((0, 1), (0, 1)), mode="edge")
     under = np.pad(things.blocked(g, buildings, []), ((0, 1), (0, 1)), mode="edge")
     plan = plan or seasons.lay(g, buildings, trees)
-    snow, winter = _snow(g, buildings, trees, plan)
+    snow, winter = _snow(g, buildings, trees, plan, routes or reach.ways(g, plan))
     jobs.append(pool.submit(_pack, out / "snow.bin.gz", version, *snow))
     # The same triangles carry the snow, within twice as much at 5 cm and four times at the deepest, and every edge where salt may start or stop.
     # Those edges are kept to 0.1 m, the size of the dots in the picture on the ground; finer ones cost half the frame rate.

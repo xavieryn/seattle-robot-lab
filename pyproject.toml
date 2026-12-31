@@ -20,6 +20,7 @@ dev = [
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
-addopts = "-n auto --dist loadgroup"
+# Two runs, side by side if you like: `uv run pytest` on made-up streets, `uv run pytest -m network` on the real block.
+addopts = "-n auto --dist loadgroup -m 'not network'"
 pythonpath = ["."]
-markers = ["network: may download real data (offline: -m 'not network')"]
+markers = ["network: on real data, which may be downloaded; not in the default run"]
