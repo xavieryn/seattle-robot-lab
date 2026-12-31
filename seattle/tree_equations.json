@@ -1,0 +1,7 @@
+{
+ "source": "McPherson, van Doorn, Peper: Urban Tree Database, USDA Forest Service, https://agdatacommons.nal.usda.gov/articles/dataset/Urban_tree_database/27006565",
+ "licence": "CC0 according to the catalogue entry; confirmation pending",
+ "status": "NO COEFFICIENTS YET. Needed: the growth coefficients table (Table S6), Pacific Northwest region, and the definition of its equation forms.",
+ "units": "x is trunk diameter in cm, results in metres; polynomial lists coefficients from the constant up",
+ "species": {}
+}

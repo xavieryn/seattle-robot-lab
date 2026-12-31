@@ -13,11 +13,6 @@ from seattle.ground import BUILDING, CURB, RAMP, ROAD, SIDEWALK, VERGE, YARD, si
 USGS = json.loads((Path(__file__).parent / "fixtures" / "lidar_reference.json").read_text())["heights"]
 
 
-@pytest.fixture(scope="module")
-def g():
-    return ground.build()  # one build serves every test here
-
-
 def at(g, xy):
     xy = np.atleast_2d(xy)
     return ((xy[:, 1] - g.z[0]) / ground.CELL).round().astype(int), ((xy[:, 0] - g.x[0]) / ground.CELL).round().astype(int)

@@ -1,6 +1,6 @@
 import pytest
 
-from seattle import fetch
+from seattle import fetch, ground
 
 
 def pytest_configure(config):
@@ -9,8 +9,16 @@ def pytest_configure(config):
         fetch.main()
 
 
+@pytest.fixture(scope="session")
+def g():
+    return ground.build()  # one build serves every test that needs it
+
+
 def pytest_collection_modifyitems(items):
-    """Tests on real data stay together by file, so that each file loads and builds only once."""
+    """Tests on real data stay together by file, so that each file loads and builds only once.
+
+    test_things needs the same ground as test_ground, so they share a worker.
+    """
     for item in items:
         if item.get_closest_marker("network"):
-            item.add_marker(pytest.mark.xdist_group(item.path.stem))
+            item.add_marker(pytest.mark.xdist_group(item.path.stem.replace("things", "ground")))
