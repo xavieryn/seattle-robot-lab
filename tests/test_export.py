@@ -2,15 +2,18 @@ import dataclasses
 import datetime
 import gzip
 import json
+import re
 from types import SimpleNamespace
 
 import numpy as np
 import pytest
 import shapely
 
-from seattle import export, fetch, ground, things
+from scipy.ndimage import binary_dilation
 
-FILES = {"meta.json", "limits.json", "grid.bin.gz", "ground.bin.gz", "buildings.bin.gz", "network.bin.gz"}
+from seattle import export, fetch, ground, seasons, things
+
+FILES = {"meta.json", "limits.json", "grid.bin.gz", "ground.bin.gz", "buildings.bin.gz", "network.bin.gz", "snow.bin.gz"}
 
 
 def bumpy(n=257):
@@ -54,11 +57,25 @@ def test_flat_ground_needs_few_triangles():
     assert len(export.mesh(np.zeros((257, 257)), np.full((257, 257), 0.01), top=64)[1]) == 32
 
 
+def test_mesh_keeps_every_layer_and_the_points_asked_for():
+    z = bumpy()
+    deeper = z + 0.05 * (np.hypot(*(np.mgrid[:257, :257] - 90)) < 30)  # a round patch of snow
+    must = np.zeros(z.shape, bool)
+    must[200, 11:90] = True
+    verts, tris = export.mesh(np.stack([z, deeper]), np.stack([np.full(z.shape, 0.01), np.full(z.shape, 0.02)]), top=64, must=must)
+    at = np.random.default_rng(0).integers(0, 257, (4000, 2))
+    for layer, most in ((z, 0.01), (deeper, 0.02)):
+        assert np.abs(heights_of(verts, tris, layer, at) - layer[tuple(at.T)]).max() <= most + 1e-9
+    assert set(map(tuple, np.argwhere(must))) <= set(map(tuple, verts))
+
+
 def test_sun_over_seattle():
     up, east, south = export.sun(datetime.datetime(2026, 6, 21, 20, 11, tzinfo=datetime.UTC))  # about solar noon
     assert np.degrees(np.arcsin(up)) == pytest.approx(65.8, abs=0.5) and abs(east) < 0.03 and south > 0
     up, east, south = export.sun(datetime.datetime(2026, 7, 15, 22, 30, tzinfo=datetime.UTC))  # half past three
     assert 40 < np.degrees(np.arcsin(up)) < 55 and east < -0.4
+    up, east, south = export.sun(export.WINTER)  # midday in January: declination -21.1, so 90 - 47.6 - 21.1 degrees high
+    assert np.degrees(np.arcsin(up)) == pytest.approx(21.3, abs=0.5) and abs(east) < 0.05 and south > 0.9
 
 
 def house(height, opened=None):
@@ -94,6 +111,29 @@ def test_a_step_in_the_roof_is_a_vertical_wall():
     assert set(np.unique(t[kind == export.ROOF][:, :, 1].round(6))) == {75, 85}
 
 
+def test_every_surface_faces_outward():
+    """Shadows are read a little way out from a surface, so one that faces in lies in its own shadow."""
+    h = np.full((4, 6), 5.0)
+    h[:, 3:] = 15
+    h[1:3, 1] = 8
+    for outline in (shapely.box(1, 1, 7, 5), shapely.box(1, 1, 7, 5).reverse()):
+        b = house(h)
+        b.outline = outline
+        t, kind = export.building_mesh(b, FLAT)
+        n = np.cross(t[:, 1] - t[:, 0], t[:, 2] - t[:, 0])
+        n /= np.linalg.norm(n, axis=1)[:, None]
+        assert (n[kind != export.WALL][:, 1] > 0.9).all()
+        roof = export.tidy(b.levels)[0]
+
+        def height(p):
+            i, j = np.floor(p[:, 2] - 1).astype(int), np.floor(p[:, 0] - 1).astype(int)
+            ok = (i >= 0) & (i < 4) & (j >= 0) & (j < 6)
+            return np.where(ok, roof[i.clip(0, 3), j.clip(0, 5)], 0)
+        walls = kind == export.WALL
+        middle = t[walls].mean(1)
+        assert (height(middle + 0.2 * n[walls]) < height(middle - 0.2 * n[walls])).all()
+
+
 def test_a_sloping_roof_is_smooth():
     h = np.broadcast_to(5 + 0.5 * np.arange(6), (4, 6)).copy()
     t, kind = export.building_mesh(house(h), FLAT)
@@ -118,6 +158,18 @@ def test_real_low_parts_stay():
     assert (export.tidy(house(h).levels)[0] == h).all()
 
 
+def test_roofs_that_hold_snow_are_marked():
+    h = np.broadcast_to(5 + 0.9 * np.arange(6), (4, 6)).copy()
+    for height, holds in ((np.full((4, 6), 5.0), True), (h, True), (h * 1.6, False)):
+        b = house(height)
+        t, kind = export.building_mesh(b, FLAT)
+        marked = export.with_snow(b, t, kind)
+        roof = kind != export.WALL
+        middle = roof & (t[:, :, 0].min(1) > 1.9) & (t[:, :, 0].max(1) < 6.1)
+        assert ((marked & 3) == kind).all() and not (marked[~roof] & export.SNOW).any()
+        assert ((marked[middle] & export.SNOW) > 0).all() == holds and middle.any()
+
+
 def test_open_ground_has_no_roof():
     opened = np.zeros((4, 6), bool)
     opened[1:3, :2] = True
@@ -128,9 +180,9 @@ def test_open_ground_has_no_roof():
 
 
 @pytest.fixture(scope="session")
-def written(g, real, tmp_path_factory):
+def written(g, real, winter, tmp_path_factory):
     out = tmp_path_factory.mktemp("data")
-    export.write(g, *real[:2], out=out)
+    export.write(g, *real[:2], out=out, plan=winter[0])
     return out
 
 
@@ -173,6 +225,55 @@ def test_network_file_is_usable_at(g, written):
         for name, case in cases.items():
             assert row["cases_m2"][name] == pytest.approx(case.parts[0].area, abs=0.1)
     assert [(r["climb_m"], r["corners"]) for r in meta["network"]] == [(0.08, "mapped"), (0.08, "any"), (0.10, "mapped"), (0.10, "any")]
+
+
+@pytest.mark.network
+def test_snow_file_gives_every_season(g, winter, written):
+    """What the page works out from the file is what seasons.make says, for any share of fronts cleared."""
+    plan, meta = export.read_snow(written), json.loads((written / "meta.json").read_text())["seasons"]
+    own, cases = winter
+    assert np.allclose(plan.depth, own.depth, atol=1e-6)
+    for k in ("zone", "ice", "slope", "needs", "order", "fronts"):
+        assert np.array_equal(getattr(plan, k), getattr(own, k)) if k in ("zone", "ice", "slope") else getattr(plan, k) == getattr(own, k), k
+    for case in seasons.CASES:
+        s, row = cases[case], meta["winter"][case]
+        assert row["within"] == pytest.approx(s.within, abs=5e-4) and row["fronts"] == len(s.fronts)
+        assert row["connected"] == pytest.approx(seasons.connected(g, own, s), abs=5e-4)
+        assert row["surfaces"]["fresh snow"]["climb"] == pytest.approx(s.climb["fresh snow"].climb)
+        assert {n: r["share"] for n, r in row["surfaces"].items()} == pytest.approx({n: q.share for n, q in s.climb.items()}, abs=5e-4)
+    assert len(meta["table"]) == 27 and meta["cleared"] == list(seasons.CLEARED)
+
+
+@pytest.mark.network
+def test_drawn_snow_is_close(g, real, winter, written):
+    """The triangles follow the snow. Where a cleared front ends its edge lies within 0.1 m of its place, so there the height may
+    still be that of the other side."""
+    H = np.pad(export.read_grid(written)[0], ((0, 1), (0, 1)), mode="edge")
+    verts, tris = export.read_ground(written)
+    s = winter[1]["normal"]
+    depth = np.pad(s.top - g.H, ((0, 1), (0, 1)), mode="edge")
+    seen = ~things.blocked(g, real[0], [])
+    r = np.random.default_rng(2)
+    border = binary_dilation(np.abs(np.gradient(s.cleared.astype(float))).max(0) > 0, iterations=2)
+    miss = lambda at: np.abs(heights_of(verts, tris, H + depth, at) - s.top[tuple(at.T)])
+    assert miss(r.permutation(np.argwhere(seen & ~border))[:20000]).max() < 0.032
+    beside = binary_dilation(border, iterations=3) & ~border
+    assert np.percentile(miss(r.permutation(np.argwhere(seen & beside))[:5000]), 99) < 0.012
+
+
+@pytest.mark.network
+def test_limits_have_every_winter_assumption(written):
+    told = {i["id"]: i for i in json.loads((written / "limits.json").read_text())["items"]}
+    groups = seasons.assumptions()
+    assert len(groups) >= 5
+    for q in groups:
+        item = told[q["id"]]
+        assert item["title"] == q["title"] and item["text"].startswith(q["text"])
+        for r in q["rows"]:
+            assert r["what"] in item["text"] and r["normal"] in item["text"]
+            for name, url in re.findall(r"\[([^]]+)\]\((\S+?)\)", r["basis"]):
+                assert dict(name=name, url=url) in item["links"] and url not in item["text"]
+            assert ("guess" in item["text"]) >= ("guess" in r["basis"])
 
 
 @pytest.mark.network

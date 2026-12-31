@@ -5,11 +5,12 @@ import { Sky } from './vendor/three/addons/Sky.js';
 import { shell, make, VIRIDIS, blend } from './shell.js';
 
 // Every setting is here. Later parts add keys, and a branch in change().
-const state = { view: 'orbit', measure: 'on', overlay: 'none', climb: .08, corners: 'mapped', season: 'summer', cleared: .5, people: 'off', cars: 'off' };
+const state = { view: 'orbit', measure: 'on', overlay: 'none', climb: .08, corners: 'mapped', season: 'summer', snow: 'normal', cleared: .5, sky: 'sun', people: 'off', cars: 'off' };
 const ROAD = 0, CURB = 1, SIDEWALK = 2, RAMP = 3, BUILDING = 6, MEASURED = 1, MODELLED = 2;
 const SURFACES = ['road', 'curb', 'sidewalk', 'ramp', 'verge', 'yard', 'building'];
 const EYE = 1.6, SPEED = 1.6; // metres, metres per second
-const COLOURS = { measured: '#2f7fd1', modelled: '#8a6fd0', estimated: '#f08c1a', reach: '#1fa35b', cut: '#d8433b' };
+const COLOURS = { measured: '#2f7fd1', modelled: '#8a6fd0', estimated: '#f08c1a', reach: '#1fa35b', cut: '#d8433b', ice: '#b13be0' };
+const DRY = 0, WET = 1, FRESH = 2, PACKED = 3, ICE = 4, HIDDEN = 5; // what lies on the ground, in the order of meta.seasons.names
 
 const load = async (f, how) => { const r = await fetch(f, how); if (!r.ok) throw Error(`${f} did not load`); return r; };
 const unzip = async f => new Uint8Array(await new Response((await load(f)).body.pipeThrough(new DecompressionStream('gzip'))).arrayBuffer());
@@ -23,10 +24,10 @@ ui.say.textContent = 'Loading the block…';
 async function start() {
   // Without the list of what is not real there is no page.
   const meta = await (await load('data/meta.json', { cache: 'no-cache' })).json(), version = meta.version;
-  const [told, ...files] = await Promise.all([load(`data/limits.json?v=${version}`).then(r => r.json()), ...['grid', 'ground', 'buildings', 'network'].map(f => unzip(`data/${f}.bin.gz?v=${version}`))]);
+  const [told, ...files] = await Promise.all([load(`data/limits.json?v=${version}`).then(r => r.json()), ...['grid', 'ground', 'buildings', 'network', 'snow'].map(f => unzip(`data/${f}.bin.gz?v=${version}`))]);
   // Every file of one export ends with the same stamp: old and new files together would draw a block that never was.
   if (!version || told.version !== version || files.some(f => new TextDecoder().decode(f.subarray(-version.length)) !== version)) throw Error('its files come from different exports. Reload the page without the cache');
-  const limits = told.items, [grid, groundFile, solidFile, networkFile] = files.map(f => f.subarray(0, -version.length));
+  const limits = told.items, [grid, groundFile, solidFile, networkFile, snowFile] = files.map(f => f.subarray(0, -version.length));
   const { n, x0, z0, lowest, step } = meta.grid, cell = meta.cell, phone = innerWidth <= 700;
   const [left, back, right, front] = meta.block, mid = [(left + right) / 2, (back + front) / 2]; // the scene is centred on the block, y from the lowest ground
 
@@ -36,6 +37,25 @@ async function start() {
   const column = x => Math.min(n - 1, Math.max(0, Math.round((x - x0) / cell))), row = z => Math.min(n - 1, Math.max(0, Math.round((z - z0) / cell)));
   const at = (x, z) => row(z) * n + column(x), inside = ([x, z]) => x >= left && x <= right && z >= back && z <= front;
   const up = (x, z) => H[at(x, z)] * step, put = (x, y, z) => new THREE.Vector3(x - mid[0], y, z - mid[1]);
+
+  // Snow: how deep it lies if nobody clears, who clears it, where ice forms first, and how steep the ground is
+  const winter = meta.seasons, half = n / 2, layers = [[0, n], [n * n, n], [2 * n * n, half], [2 * n * n + half * half, half]].map(([o, w]) => { const a = new Uint8Array(w * w); for (let i = 0, k = 0; i < w; i++) for (let j = 0, v = 0; j < w; j++, k++) a[k] = v += snowFile[o + k]; return a; });
+  const [deep, zone, iceCode, slopeCode] = layers, block = k => ((k / n | 0) >> 1) * half + ((k % n) >> 1), open = new Uint8Array(256); let iceFrom = 256, fronts = 0;
+  const walks = new Uint32Array(S.reduce((s, v) => s + (v === SIDEWALK || v === RAMP), 0)), gutter = new Uint32Array(256); let paved = 0;
+  for (let k = 0, w = 0; k < n * n; k++) { const on = S[k] === SIDEWALK || S[k] === RAMP; if (on) walks[w++] = k; if (on || S[k] === ROAD) { const c = iceCode[block(k)]; if (c) { paved++; if (!on) gutter[c]++; } } }
+  const snowy = () => state.season === 'winter', snowAt = k => snowy() && !open[zone[k]] ? deep[k] * winter.depth_step : 0;
+  function clearFronts() { // the same rule as seasons.py: fronts in a fixed order, a zone when all its fronts are done, then the iciest 2%
+    fronts = Math.floor(state.cleared * winter.order.length + .5); const done = new Set(winter.order.slice(0, fronts)); open.fill(0); winter.needs.forEach((q, k) => { open[k + 1] = q.every(f => done.has(f)) ? 1 : 0; });
+    const count = gutter.slice(); for (const k of walks) if (open[zone[k]]) count[iceCode[block(k)]]++;
+    let best = Infinity; for (let v = 255, above = 0; v > 0; v--) { above += count[v]; const miss = Math.abs(above - winter.ice_share * paved); if (miss <= best) { best = miss; iceFrom = v; } }
+  }
+  function lies(k) { // what lies on a cell
+    if (!snowy()) return DRY; const cleared = open[zone[k]], s = S[k], icy = (cleared || s === ROAD) && (s === ROAD || s === SIDEWALK || s === RAMP) && iceCode[block(k)] >= iceFrom;
+    return cleared ? icy ? ICE : WET : icy ? HIDDEN : zone[k] === winter.packed ? PACKED : FRESH;
+  }
+  const rules = () => snowy() ? winter.winter[state.snow] : winter.summer.normal, limit = what => rules().surfaces[winter.names[what]];
+  const steepest = () => winter.names.map((_, v) => Math.floor((limit(v)?.climb ?? -1) / winter.slope_step + 1e-6)); // in steps of the slopes, below 0 where it is stuck
+  function within() { const most = steepest(); let ok = 0; for (const k of walks) if (slopeCode[block(k)] <= most[lies(k)]) ok++; return ok / walks.length; }
 
   // Measuring
   const off = (c, p) => { let best = Infinity; for (let k = 0; k + 1 < c.line.length; k++) { const [a, b] = [c.line[k], c.line[k + 1]], l = (b[0] - a[0]) ** 2 + (b[1] - a[1]) ** 2, t = l ? Math.max(0, Math.min(1, ((p[0] - a[0]) * (b[0] - a[0]) + (p[1] - a[1]) * (b[1] - a[1])) / l)) : 0; best = Math.min(best, Math.hypot(a[0] + t * (b[0] - a[0]) - p[0], a[1] + t * (b[1] - a[1]) - p[1])); } return best; };
@@ -58,7 +78,7 @@ async function start() {
     const [from, to] = [place(a), place(b)];
     const error = { rise_m, ends: [from.edge, to.edge], text: (rise_m === null ? 'The error of the height difference is unknown. ' : `Height difference: within about ${metres(rise_m)} in 95 of 100 cases, from laser points left out of the model. `)
       + (from.text === to.text ? `Distance: each end ${from.text}. ` : `Distance: the first end ${from.text}; the second ${to.text}. `) + 'No distance here was checked on the street.' };
-    ui.say.replaceChildren(make('b', { textContent: `${metres(distance)}, ${rise < 0 ? 'down' : 'up'} ${metres(Math.abs(rise))}` }), `slope ${(Math.abs(slope) * 100).toFixed(1)}%. ${source === 'measured' ? 'Measured.' : `${source === 'modelled' ? 'Modelled' : 'Estimated'}: ${why}.`} `, make('small', { textContent: error.text }));
+    ui.say.replaceChildren(make('b', { textContent: `${metres(distance)}, ${rise < 0 ? 'down' : 'up'} ${metres(Math.abs(rise))}` }), `slope ${(Math.abs(slope) * 100).toFixed(1)}%. ${source === 'measured' ? 'Measured.' : `${source === 'modelled' ? 'Modelled' : 'Estimated'}: ${why}.`} `, make('small', { textContent: error.text + (snowy() ? ' Heights are of the ground under the snow.' : '') }));
     return { distance, rise, slope, source, error };
   }
 
@@ -68,21 +88,27 @@ async function start() {
   renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFShadowMap; renderer.shadowMap.autoUpdate = false;
   const scene = new THREE.Scene(), camera = new THREE.PerspectiveCamera(50, 1, .15, 6000), haze = new THREE.Color('#dbe4e6');
   scene.fog = new THREE.Fog(haze, 260, 1700);
-  const toSun = new THREE.Vector3(...meta.sun.summer), light = new THREE.DirectionalLight('#ffedd2', 5.2), half = 122;
-  light.position.copy(toSun).multiplyScalar(300); light.castShadow = true; light.shadow.mapSize.setScalar(phone ? 2048 : 4096);
-  Object.assign(light.shadow.camera, { left: -half, right: half, top: half, bottom: -half, near: 100, far: 500 }); light.shadow.normalBias = .06; light.shadow.bias = -.0004;
-  scene.add(light, light.target, new THREE.HemisphereLight('#dfe6ea', '#7d7768', 1.5));
-  const sky = new Sky(); sky.scale.setScalar(5000);
-  for (const [k, v] of Object.entries({ rayleigh: 1.1, mieCoefficient: .004, mieDirectionalG: .8, cloudCoverage: .25, cloudDensity: .3 })) if (sky.material.uniforms[k]) sky.material.uniforms[k].value = v;
-  sky.material.uniforms.sunPosition.value.copy(toSun); scene.add(sky);
-  { // light from the sky, once, without the sun's disc: the lamp above is the sun
-    const p = new THREE.PMREMGenerator(renderer), only = new THREE.Scene(), disc = sky.material.uniforms.showSunDisc; if (disc) disc.value = 0;
-    const floor = new THREE.Mesh(new THREE.CircleGeometry(4000, 32).rotateX(-Math.PI / 2).translate(0, -40, 0), new THREE.MeshBasicMaterial({ color: '#5d6358' }));
-    only.add(sky, floor); scene.environment = p.fromScene(only, 0, 1, 10000).texture; scene.environmentIntensity = .3; scene.add(sky); if (disc) disc.value = 1; p.dispose();
+  const toSun = new THREE.Vector3(), light = new THREE.DirectionalLight(), wide = 122, fill = new THREE.HemisphereLight();
+  light.castShadow = true; light.shadow.mapSize.setScalar(phone ? 2048 : 4096);
+  Object.assign(light.shadow.camera, { left: -wide, right: wide, top: wide, bottom: -wide, near: 100, far: 500 }); light.shadow.normalBias = .06; light.shadow.bias = -.0004;
+  scene.add(light, light.target, fill);
+  const dome = new Sky(); dome.scale.setScalar(5000); scene.add(dome);
+  for (const [k, v] of Object.entries({ rayleigh: 1.1, mieCoefficient: .004, mieDirectionalG: .8, cloudCoverage: .25, cloudDensity: .3 })) if (dome.material.uniforms[k]) dome.material.uniforms[k].value = v;
+  const airs = {}, prefilter = new THREE.PMREMGenerator(renderer);
+  function air() { // sun and sky for the season: half past three in July, or midday in January; or clouds, with no sun and no shadows
+    const cloudy = state.sky === 'cloud', name = cloudy ? 'cloud' : state.season, cold = snowy(); toSun.set(...meta.sun[state.season]);
+    light.position.copy(toSun).multiplyScalar(300); light.color.set(cold ? '#ffe6c8' : '#ffedd2'); light.intensity = cloudy ? 0 : cold ? 4.6 : 5.2; light.castShadow = !cloudy; light.shadow.normalBias = cold ? .2 : .06; // a low sun needs more
+    fill.color.set(cloudy ? '#e8ecef' : cold ? '#d3e0f0' : '#dfe6ea'); fill.groundColor.set(cold ? '#a9adb3' : '#7d7768'); fill.intensity = cloudy ? 2.6 : cold ? 1.25 : 1.5;
+    haze.set(cloudy ? '#cfd4d8' : cold ? '#e2e7ea' : '#dbe4e6'); scene.background = haze; dome.visible = !cloudy; dome.material.uniforms.sunPosition.value.copy(toSun);
+    if (!airs[name]) { // light from the sky, once for each, without the sun's disc: the lamp above is the sun
+      const only = new THREE.Scene(), disc = dome.material.uniforms.showSunDisc, floor = new THREE.Mesh(new THREE.CircleGeometry(4000, 32).rotateX(-Math.PI / 2).translate(0, -40, 0), new THREE.MeshBasicMaterial({ color: '#5d6358' }));
+      if (disc) disc.value = 0; only.background = new THREE.Color('#c4cace'); if (!cloudy) only.add(dome); only.add(floor); airs[name] = prefilter.fromScene(only, 0, 1, 10000).texture; scene.add(dome); if (disc) disc.value = 1;
+    }
+    scene.environment = airs[name]; scene.environmentIntensity = .3; renderer.shadowMap.needsUpdate = true;
   }
 
   // Textures over the whole block, one dot for 2 x 2 cells
-  const m = n / 2, soft = (data, format, type) => { const t = new THREE.DataTexture(data, m, m, format, type); t.magFilter = THREE.LinearFilter; t.minFilter = THREE.LinearMipmapLinearFilter; t.generateMipmaps = true; t.anisotropy = 8; t.needsUpdate = true; return t; };
+  const m = half, soft = (data, format, type) => { const t = new THREE.DataTexture(data, m, m, format, type); t.magFilter = THREE.LinearFilter; t.minFilter = THREE.LinearMipmapLinearFilter; t.generateMipmaps = true; t.anisotropy = 8; t.needsUpdate = true; return t; };
   const four = k => [k, k + 1, k + n, k + n + 1], each = f => { for (let i = 0; i < m; i++) for (let j = 0; j < m; j++) f(i * m + j, 2 * i * n + 2 * j, i, j); };
   const kinds = new Uint8Array(m * m * 4), lean = new Uint16Array(m * m * 2), half16 = THREE.DataUtils.toHalfFloat;
   each((o, k, i, j) => {
@@ -92,17 +118,18 @@ async function start() {
   });
   const kindsMap = soft(kinds, THREE.RGBAFormat, THREE.UnsignedByteType), leanMap = soft(lean, THREE.RGFormat, THREE.HalfFloatType);
   const paint = new Uint8Array(m * m * 4), paintMap = soft(paint, THREE.RGBAFormat, THREE.UnsignedByteType);
+  const snow = new Uint8Array(m * m * 4), snowMap = soft(snow, THREE.RGBAFormat, THREE.UnsignedByteType); // depth in half millimetres, packed by cars, cleared and wet
   const loader = new THREE.TextureLoader(), picture = (f, colour) => { const t = loader.load(`assets/${f}.jpg`, () => redraw()); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = 8; if (colour) t.colorSpace = THREE.SRGBColorSpace; return t; };
 
   // Ground: one material that looks up what lies where
-  const uniforms = { kindsMap: { value: kindsMap }, leanMap: { value: leanMap }, paintMap: { value: paintMap }, painted: { value: 0 }, corner: { value: new THREE.Vector4(left - mid[0], back - mid[1], right - left, front - back) } };
+  const uniforms = { kindsMap: { value: kindsMap }, leanMap: { value: leanMap }, paintMap: { value: paintMap }, snowMap: { value: snowMap }, snowStep: { value: 255 * winter.depth_step }, painted: { value: 0 }, corner: { value: new THREE.Vector4(left - mid[0], back - mid[1], right - left, front - back) } };
   for (const f of ['asphalt', 'concrete', 'grass']) { uniforms[f] = { value: picture(f, true) }; uniforms[f + 'N'] = { value: picture(f + '_normal') }; }
   const groundMaterial = new THREE.MeshStandardMaterial({ roughness: 1 });
   groundMaterial.onBeforeCompile = s => {
     Object.assign(s.uniforms, uniforms);
     s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vSpot;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvSpot = position;');
     s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>
-      varying vec3 vSpot; uniform sampler2D kindsMap, leanMap, paintMap, asphalt, concrete, grass, asphaltN, concreteN, grassN; uniform float painted; uniform vec4 corner;
+      varying vec3 vSpot; uniform float snowStep; uniform sampler2D kindsMap, leanMap, paintMap, snowMap, asphalt, concrete, grass, asphaltN, concreteN, grassN; uniform float painted; uniform vec4 corner;
       // A picture as light and dark around its own mean, at two sizes and angles so that its repeat does not show
       vec3 grain(sampler2D t, vec2 p, float size, vec3 mean) { vec3 a = texture2D(t, p / size).rgb, b = texture2D(t, mat2(.8, -.6, .6, .8) * p / (size * 3.7)).rgb; return mix(a, b, .45) / mean; }`)
       .replace('#include <map_fragment>', `
@@ -110,22 +137,29 @@ async function start() {
       vec3 lawn = vec3(.115, .135, .055), base = vec3(.105, .107, .11) * grain(asphalt, vSpot.xz, 4.04, vec3(.237, .222, .21)) * w.r + vec3(.40, .385, .355) * grain(concrete, vSpot.xz, 2.5, vec3(.145, .125, .098)) * w.g + vec3(.44, .40, .32) * grain(concrete, vSpot.xz, 2.5, vec3(.145, .125, .098)) * w.b;
       // Ground without laser points stays plain: no blades of grass where nothing was seen
       base += green * lawn * mix(grain(grass, vSpot.xz, 2.51, vec3(.156, .118, .048)), vec3(1.), clamp(w.a / max(green, .01), 0., 1.));
+      vec4 lying = texture2D(snowMap, spot); float white = smoothstep(.002, .008, lying.r * snowStep);
+      base *= mix(1., .58, lying.b); // wet concrete is darker
+      vec3 fresh = vec3(.80, .83, .87) * mix(1., grain(concrete, vSpot.xz, 5., vec3(.145, .125, .098)).r, .06), packed = vec3(.50, .51, .53) * mix(vec3(1.), grain(asphalt, vSpot.xz, 4.04, vec3(.237, .222, .21)), .35);
+      base = mix(base, mix(fresh, packed, lying.g), white);
       diffuseColor.rgb = base; vec4 over = texture2D(paintMap, spot); diffuseColor.rgb = mix(diffuseColor.rgb, over.rgb / max(over.a, .01), over.a * painted);`)
       .replace('#include <normal_fragment_begin>', `
-      vec2 tilt = texture2D(leanMap, spot).rg;
-      vec2 bump = (texture2D(asphaltN, vSpot.xz / 4.04).xy * w.r + texture2D(concreteN, vSpot.xz / 2.5).xy * (w.g + w.b) * .6 + texture2D(grassN, vSpot.xz / 2.51).xy * max(green - w.a, 0.) - .5 * (w.r + .6 * (w.g + w.b) + max(green - w.a, 0.))) * 1.1;
-      vec3 normal = normalize((viewMatrix * vec4(normalize(vec3(-tilt.x + bump.x, 1., -tilt.y - bump.y)), 0.)).xyz), nonPerturbedNormal = normal; float faceDirection = 1.;`);
+      vec2 tilt = texture2D(leanMap, spot).rg, one = vec2(1. / ${m}., 0.);
+      tilt += vec2(texture2D(snowMap, spot + one.xy).r - texture2D(snowMap, spot - one.xy).r, texture2D(snowMap, spot + one.yx).r - texture2D(snowMap, spot - one.yx).r) * snowStep / ${(4 * cell).toFixed(3)};
+      vec2 bump = (texture2D(asphaltN, vSpot.xz / 4.04).xy * w.r + texture2D(concreteN, vSpot.xz / 2.5).xy * (w.g + w.b) * .6 + texture2D(grassN, vSpot.xz / 2.51).xy * max(green - w.a, 0.) - .5 * (w.r + .6 * (w.g + w.b) + max(green - w.a, 0.))) * 1.1 * (1. - .85 * white);
+      vec3 normal = normalize((viewMatrix * vec4(normalize(vec3(-tilt.x + bump.x, 1., -tilt.y - bump.y)), 0.)).xyz), nonPerturbedNormal = normal; float faceDirection = 1.;`)
+      .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor = mix(1., .5, lying.b);');
   };
-  const { vertices, triangles } = meta.ground, spots = new Float32Array(vertices * 3), index = new Uint32Array(triangles * 3);
+  const { vertices, triangles } = meta.ground, spots = new Float32Array(vertices * 3), cellOf = new Uint32Array(vertices), index = new Uint32Array(triangles * 3);
   for (let k = 0, i = 0, j = 0; k < vertices; k++) {
     i = (i + groundFile[k] + 256 * groundFile[vertices + k]) & 65535; j = (j + groundFile[2 * vertices + k] + 256 * groundFile[3 * vertices + k]) & 65535;
-    spots[k * 3] = x0 + j * cell - mid[0]; spots[k * 3 + 1] = H[Math.min(i, n - 1) * n + Math.min(j, n - 1)] * step; spots[k * 3 + 2] = z0 + i * cell - mid[1];
+    cellOf[k] = Math.min(i, n - 1) * n + Math.min(j, n - 1); spots[k * 3] = x0 + j * cell - mid[0]; spots[k * 3 + 1] = H[cellOf[k]] * step; spots[k * 3 + 2] = z0 + i * cell - mid[1];
   }
   for (let k = 0, fresh = 0, o = 4 * vertices, c = triangles * 3; k < c; k++) { const below = groundFile[o + k] + 256 * groundFile[o + c + k] + 65536 * groundFile[o + 2 * c + k]; index[k] = fresh - below; if (!below) fresh++; }
   const land = new THREE.BufferGeometry(); land.setAttribute('position', new THREE.BufferAttribute(spots, 3)); land.setAttribute('normal', new THREE.BufferAttribute(new Int8Array(vertices * 3).map((_, k) => k % 3 === 1 ? 127 : 0), 3, true)); land.setIndex(new THREE.BufferAttribute(index, 1));
   groundMaterial.side = THREE.DoubleSide; const groundMesh = new THREE.Mesh(land, groundMaterial); groundMesh.receiveShadow = groundMesh.castShadow = true; scene.add(groundMesh);
-  let sides, far; { // The cut sides of the block, and plain country beyond it where we have no data
-    const p = [], side = (a, b, f) => { for (let k = 0; k < n - 8; k += 8) { const u = f(k), v = f(k + 8), y1 = H[u[0] * n + u[1]] * step, y2 = H[v[0] * n + v[1]] * step, q = ([i, j], y) => [x0 + j * cell - mid[0], y, z0 + i * cell - mid[1]]; p.push(...q(u, y1), ...q(u, -3), ...q(v, y2), ...q(v, y2), ...q(u, -3), ...q(v, -3)); } };
+  let sides, far; const rim = []; { // rim: number and cell of every upper corner of the sides
+     // The cut sides of the block, and plain country beyond it where we have no data
+    const p = [], side = (a, b, f) => { for (let k = 0; k < n - 8; k += 8) { const u = f(k), v = f(k + 8), y1 = H[u[0] * n + u[1]] * step, y2 = H[v[0] * n + v[1]] * step, q = ([i, j], y) => [x0 + j * cell - mid[0], y, z0 + i * cell - mid[1]], at = p.length / 3; for (const [c, [i, j]] of [[0, u], [2, v], [3, v]]) rim.push([at + c, i * n + j]); p.push(...q(u, y1), ...q(u, -3), ...q(v, y2), ...q(v, y2), ...q(u, -3), ...q(v, -3)); } };
     side(0, 0, k => [0, k]); side(0, 0, k => [n - 1, k]); side(0, 0, k => [k, 0]); side(0, 0, k => [k, n - 1]);
     const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(p, 3)); g.computeVertexNormals();
     scene.add(sides = new THREE.Mesh(g, new THREE.MeshStandardMaterial({ color: '#6b6257', roughness: 1, side: THREE.DoubleSide })));
@@ -138,10 +172,10 @@ async function start() {
     for (let k = 0; k < c; k++) { p[k * 3] = raw[k * 3] * meta.solid.size + lx - mid[0]; p[k * 3 + 1] = raw[k * 3 + 1] * meta.solid.size + ly - lowest; p[k * 3 + 2] = raw[k * 3 + 2] * meta.solid.size + lz - mid[1]; }
     const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(p, 3)); g.setAttribute('color', new THREE.BufferAttribute(new Float32Array(c * 3), 3)); g.computeVertexNormals();
     const mesh = new THREE.Mesh(g, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: .92, side: THREE.DoubleSide })); mesh.castShadow = mesh.receiveShadow = true; scene.add(mesh);
-    const colour = by => { const q = g.attributes.color; for (let k = 0; k < c; k++) { const t = by[kind[k / 3 | 0]]; q.setXYZ(k, t.r, t.g, t.b); } q.needsUpdate = true; };
+    const colour = (by, white) => { const q = g.attributes.color; for (let k = 0; k < c; k++) { const v = kind[k / 3 | 0], t = white && v & 4 ? white : by[v & 3]; q.setXYZ(k, t.r, t.g, t.b); } q.needsUpdate = true; };
     return { mesh, colour };
   })();
-  const colour = c => new THREE.Color(c), plain = [colour('#77736e'), colour('#77736e'), colour('#ddd5c8')];
+  const colour = c => new THREE.Color(c), plain = [colour('#77736e'), colour('#77736e'), colour('#ddd5c8')], roofSnow = new THREE.Color(.80, .83, .87);
   solid.colour(plain);
 
   // Trees: our height, crown and trunk; the shape is made up
@@ -152,6 +186,10 @@ async function start() {
     const sheet = new THREE.MeshStandardMaterial({ map, alphaTest: .45, side: THREE.DoubleSide, roughness: .85 });
     // Leaves catch light as one round crown, not as flat cards
     sheet.onBeforeCompile = s => { s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nattribute vec3 round;').replace('#include <defaultnormal_vertex>', 'vec3 transformedNormal = normalMatrix * round;'); s.fragmentShader = s.fragmentShader.replace('#include <normal_fragment_begin>', 'vec3 normal = normalize(vNormal), nonPerturbedNormal = normal; float faceDirection = 1.;'); };
+    const twig = document.createElement('canvas'); twig.width = twig.height = 256; const e = twig.getContext('2d'), r1 = random(9); e.strokeStyle = '#fff'; e.lineCap = 'round';
+    const grow = (x, y, a, long, thick) => { const u = x + Math.cos(a) * long, v = y + Math.sin(a) * long; e.lineWidth = thick; e.beginPath(); e.moveTo(x, y); e.lineTo(u, v); e.stroke(); if (long > 11) for (const d of [-.42, .42]) grow(u, v, a + d + (r1() - .5) * .6, long * (.68 + .18 * r1()), Math.max(2, thick * .7)); };
+    for (let k = 0; k < 3; k++) grow(128, 128, k * 2.09 + r1(), 46, 5);
+    const twigMap = new THREE.CanvasTexture(twig); twigMap.anisotropy = 4; const bare = new THREE.MeshStandardMaterial({ map: twigMap, alphaTest: .3, side: THREE.DoubleSide, roughness: 1, color: '#6a5a4c' });
     const cards = [], round = [], owner = [], wood = [], o = new THREE.Object3D(), y = new THREE.Vector3(0, 1, 0);
     const limb = (a, b, r1, r2) => { const v = b.clone().sub(a), g = new THREE.CylinderGeometry(r2, r1, v.length(), 7, 1, true).translate(0, v.length() / 2, 0).applyQuaternion(new THREE.Quaternion().setFromUnitVectors(y, v.clone().normalize())).translate(a.x, a.y, a.z).toNonIndexed(); wood.push(g); };
     meta.trees.forEach((t, k) => {
@@ -163,27 +201,32 @@ async function start() {
         if (t.conifer) { const f = 1 - Math.sqrt(r()); dy = f; const q = (1 - f) * Math.sqrt(.3 + .7 * r()); dx = q * Math.cos(a); dz = q * Math.sin(a); } else { const q = Math.sqrt(1 - v * v) * s; dx = q * Math.cos(a); dz = q * Math.sin(a); dy = (v * s + 1) / 2; }
         const reach = Math.max(wide - size * .5, .05), high = Math.max(tall - size, .1); // whole cards stay inside the recorded size
         o.position.set(foot.x + dx * reach, foot.y + low + size / 2 + dy * high, foot.z + dz * reach); o.rotation.set(r() * 6.283, r() * 6.283, r() * 6.283); o.scale.setScalar(size * (.75 + .25 * r())); o.updateMatrix();
-        cards.push(o.matrix.clone()); const q = new THREE.Vector3(dx, (t.conifer ? .35 : (dy * 2 - 1)) + .25, dz).normalize(); round.push(q.x, q.y, q.z); owner.push(k);
+        cards.push(o.matrix.clone()); const q = new THREE.Vector3(dx, (t.conifer ? .35 : (dy * 2 - 1)) + .25, dz).normalize(); round.push([q.x, q.y, q.z]); owner.push(k);
       }
       if (!t.conifer) for (let c = 0; c < 7; c++) { const a = c * 2.4 + r(), from = foot.clone().lerp(top, .5 + .06 * c); limb(from, new THREE.Vector3(foot.x + Math.cos(a) * wide * .62, foot.y + low + tall * (.35 + .5 * r()), foot.z + Math.sin(a) * wide * .62), trunk * .4, trunk * .1); }
     });
-    const g = new THREE.PlaneGeometry(1, 1); g.setAttribute('round', new THREE.InstancedBufferAttribute(new Float32Array(round), 3));
-    const crowns = new THREE.InstancedMesh(g, sheet, cards.length); cards.forEach((q, k) => crowns.setMatrixAt(k, q)); crowns.castShadow = crowns.receiveShadow = true; crowns.frustumCulled = false; scene.add(crowns);
+    const crown = (which, material, thin = 1) => { // the leaf cards of some trees as one thing to draw
+      const mine = owner.map((k, i) => i).filter(i => i % thin === 0 && which(meta.trees[owner[i]])), g = new THREE.PlaneGeometry(1, 1); g.setAttribute('round', new THREE.InstancedBufferAttribute(new Float32Array(mine.flatMap(i => round[i])), 3));
+      const mesh = new THREE.InstancedMesh(g, material, mine.length); mine.forEach((i, c) => mesh.setMatrixAt(c, cards[i])); mesh.castShadow = mesh.receiveShadow = true; mesh.frustumCulled = false; scene.add(mesh); return { mesh, mine };
+    };
+    const green = crown(t => t.evergreen, sheet), leaves = crown(t => !t.evergreen, sheet), twigs = crown(t => !t.evergreen, bare, 2); // in winter most trees are bare
     const parts = { position: [], normal: [] }; for (const w of wood) for (const k in parts) parts[k].push(w.attributes[k].array);
     const stems = new THREE.BufferGeometry(); for (const k in parts) { const all = new Float32Array(parts[k].reduce((s, a) => s + a.length, 0)); let f = 0; for (const a of parts[k]) { all.set(a, f); f += a.length; } stems.setAttribute(k, new THREE.BufferAttribute(all, 3)); }
     const trunks = new THREE.Mesh(stems, new THREE.MeshStandardMaterial({ color: '#5b4a3c', roughness: 1 })); trunks.castShadow = trunks.receiveShadow = true; scene.add(trunks);
-    const paintTrees = by => { const c = new THREE.Color(); owner.forEach((k, i) => { by(c, meta.trees[k], i); crowns.setColorAt(i, c); }); crowns.instanceColor.needsUpdate = true; };
-    const natural = (c, t, i) => { const v = (i * 7919 % 97) / 97; t.evergreen ? c.setRGB(.045 + .02 * v, .10 + .035 * v, .04) : c.setRGB(.12 + .07 * v, .22 + .07 * v, .05 + .02 * v); };
-    paintTrees(natural); return { crowns, trunks, paint: paintTrees, natural };
+    const paintTrees = by => { const c = new THREE.Color(); for (const { mesh, mine } of [green, leaves, twigs]) { mine.forEach((i, k) => { c.set('#ffffff'); if (mesh !== twigs.mesh || by !== natural) by(c, meta.trees[owner[i]], i); mesh.setColorAt(k, c); }); mesh.instanceColor.needsUpdate = true; } };
+    const cold = new THREE.Color(.80, .83, .87), natural = (c, t, i) => { const v = (i * 7919 % 97) / 97; t.evergreen ? c.setRGB(.045 + .02 * v, .10 + .035 * v, .04) : c.setRGB(.12 + .07 * v, .22 + .07 * v, .05 + .02 * v); if (snowy() && t.evergreen) c.lerp(cold, .8 * Math.max(0, Math.min(1, (round[i][1] - (t.conifer ? .55 : .3)) * 2.2))); }; // snow on what faces up
+    const dress = () => { leaves.mesh.visible = !snowy(); twigs.mesh.visible = snowy(); };
+    dress(); return { crowns: [green.mesh, leaves.mesh, twigs.mesh], trunks, paint: paintTrees, natural, dress };
   })();
 
+  const over = (x, z) => up(x, z) + snowAt(at(x, z)); // what is drawn: the ground, or the snow on it
   // A flat band that lies on the ground along a line
   const extra = new THREE.Group(); scene.add(extra);
   function band(line, width, tint, { lift = .05, dashed = false } = {}) {
     const p = [], c = colour(tint);
     for (let k = 0; k + 1 < line.length; k++) {
       const [a, b] = [line[k], line[k + 1]], long = Math.hypot(b[0] - a[0], b[1] - a[1]), parts = Math.max(1, Math.ceil(long / .3)), sx = -(b[1] - a[1]) / long * width / 2, sz = (b[0] - a[0]) / long * width / 2;
-      const q = (t, s) => { const x = a[0] + (b[0] - a[0]) * t, z = a[1] + (b[1] - a[1]) * t, y = Math.max(up(x + sx, z + sz), up(x - sx, z - sz)); return [x + s * sx - mid[0], y + lift, z + s * sz - mid[1]]; };
+      const q = (t, s) => { const x = a[0] + (b[0] - a[0]) * t, z = a[1] + (b[1] - a[1]) * t, y = Math.max(over(x + sx, z + sz), over(x - sx, z - sz)); return [x + s * sx - mid[0], y + lift, z + s * sz - mid[1]]; };
       if (long) for (let i = 0; i < parts; i++) { if (dashed && i % 4 > 1) continue; const t = i / parts, u = (i + 1) / parts; p.push(...q(t, 1), ...q(t, -1), ...q(u, 1), ...q(u, 1), ...q(t, -1), ...q(u, -1)); }
     }
     const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(p, 3));
@@ -219,26 +262,35 @@ async function start() {
       ui.bar(VIRIDIS, '0 cm', '20 cm or more', 'Whole lines are measured, dashed ones estimated. Click a line for its height and how steady it is.');
     },
   };
-  function show() { uniforms.painted.value = 0; clear(extra); solid.colour(plain); trees.paint(trees.natural); overlays[state.overlay](); }
+  const about = { [WET]: 'cleared, wet', [FRESH]: 'fresh snow', [PACKED]: 'snow packed by cars', [ICE]: 'ice on cleared pavement', [HIDDEN]: 'ice under fresh snow', [DRY]: 'dry' }, cm = v => `${(v * 100).toFixed(1)} cm`, climbs = v => v < 0 ? 'none, stuck on the flat' : v === 0 ? 'flat only' : percent(v);
+  overlays.grip = () => {
+    const most = steepest(); cover(k => { const what = lies(k); return what === ICE || what === HIDDEN ? COLOURS.ice : S[k] !== SIDEWALK && S[k] !== RAMP ? null : slopeCode[block(k)] <= most[what] ? COLOURS.reach : COLOURS.cut; });
+    ui.dots([[COLOURS.reach, 'sidewalk it has the grip to climb'], [COLOURS.cut, 'too steep for the grip there'], ...(snowy() ? [[COLOURS.ice, 'ice']] : [])], `${percent(within())} of the sidewalk is no steeper than the robot can climb on what lies there. By grip alone: motors, balance and run-up are not looked at. ${snowy() ? 'The robot cannot see the ice, so other views do not show it. Where it lies is a guess.' : ''}`);
+  };
+  function show() { uniforms.painted.value = 0; clear(extra); solid.colour(plain, snowy() ? roofSnow : null); trees.paint(trees.natural); overlays[state.overlay](); }
 
   // Points and clicks
   const pins = new THREE.Group(); scene.add(pins); let first = null;
-  function pin(p, q) { const s = new THREE.Mesh(new THREE.SphereGeometry(.14, 16, 12), new THREE.MeshBasicMaterial({ color: '#ff2d6f', toneMapped: false })); s.position.copy(put(p[0], up(...p) + .1, p[1])); pins.add(s); if (q && Math.hypot(p[0] - q[0], p[1] - q[1])) pins.add(band([p, q], .1, '#ff2d6f', { lift: .1 })); }
+  function pin(p, q) { const s = new THREE.Mesh(new THREE.SphereGeometry(.14, 16, 12), new THREE.MeshBasicMaterial({ color: '#ff2d6f', toneMapped: false })); s.position.copy(put(p[0], over(...p) + .1, p[1])); pins.add(s); if (q && Math.hypot(p[0] - q[0], p[1] - q[1])) pins.add(band([p, q], .1, '#ff2d6f', { lift: .1 })); }
   const ray = new THREE.Raycaster();
   const patches = []; // the ground in 750 pieces, neighbours together, so that a click does not try every triangle
   for (let k = 0; k < index.length; k += 3072) {
     const g = new THREE.BufferGeometry(), box = new THREE.Box3(), v = new THREE.Vector3(), end = Math.min(index.length, k + 3072); g.setAttribute('position', land.attributes.position); g.setIndex(land.index); g.setDrawRange(k, end - k);
-    for (let c = k; c < end; c++) box.expandByPoint(v.fromBufferAttribute(land.attributes.position, index[c])); g.boundingSphere = box.getBoundingSphere(new THREE.Sphere()); patches.push(new THREE.Mesh(g, groundMaterial));
+    for (let c = k; c < end; c++) box.expandByPoint(v.fromBufferAttribute(land.attributes.position, index[c])); g.boundingSphere = box.expandByScalar(.2).getBoundingSphere(new THREE.Sphere()); /* room for snow */ patches.push(new THREE.Mesh(g, groundMaterial));
   }
-  const kindOf = new Map([[solid.mesh, 'building'], [sides, 'side'], [far, 'beyond'], [trees.crowns, 'tree'], [trees.trunks, 'tree'], ...patches.map(p => [p, 'ground'])]);
+  const kindOf = new Map([[solid.mesh, 'building'], [sides, 'side'], [far, 'beyond'], ...trees.crowns.map(q => [q, 'tree']), [trees.trunks, 'tree'], ...patches.map(p => [p, 'ground'])]);
   function under(px, py, leaves = false) { // the first thing drawn under a pixel
     const b = ui.canvas.getBoundingClientRect(); camera.updateMatrixWorld(); ray.setFromCamera(new THREE.Vector2((px - b.left) / b.width * 2 - 1, 1 - (py - b.top) / b.height * 2), camera);
-    const s = ray.intersectObjects([...kindOf.keys()].filter(o => leaves || kindOf.get(o) !== 'tree'), false)[0]; return s ? { what: kindOf.get(s.object), x: s.point.x, y: s.point.y, z: s.point.z } : null;
+    const s = ray.intersectObjects([...kindOf.keys()].filter(o => o.visible && (leaves || kindOf.get(o) !== 'tree')), false)[0]; return s ? { what: kindOf.get(s.object), x: s.point.x, y: s.point.y, z: s.point.z } : null;
   }
   function hit(px, py) { // the ground as [x, z], or 'building', or null. Trees let a click through.
     const s = under(px, py), p = s && [s.x + mid[0], s.z + mid[1]]; return s?.what === 'building' ? 'building' : s?.what === 'ground' && inside(p) ? p : null;
   }
   function describe(p) { // what an overlay has to say about a place; true if it said something
+    if (state.overlay === 'grip') {
+      const k = at(...p), what = lies(k), q = limit(what), paved = [ROAD, SIDEWALK, RAMP].includes(S[k]); if (!paved) return false;
+      ui.say.replaceChildren(make('b', { textContent: `${SURFACES[S[k]]}: ${about[what]}` }), `Slope here ${percent(slopeCode[block(k)] * winter.slope_step)}. Grip ${q.grip} minus drag ${q.drag}: the robot can climb ${climbs(q.climb)}.`); return true;
+    }
     if (state.overlay === 'curbs') {
       const c = nearest(p); if (off(c, p) > .8) return false;
       ui.say.replaceChildren(make('b', { textContent: `Curb ${(c.height_m * 100).toFixed(0)} cm, ${c.source}` }), `${c.street}. ${c.why ? `Why estimated: ${c.why}. ` : ''}${c.placed === 'LiDAR' ? '' : 'Its line is drawn from a street width, not found by laser. '}With a tenth of the points left out it passed as measured in ${Math.round(c.runs_measured * 12)} of 12 runs${c.lowest_m === null ? '' : `, with heights from ${(c.lowest_m * 100).toFixed(0)} to ${(c.highest_m * 100).toFixed(0)} cm`}.`); return true;
@@ -254,11 +306,11 @@ async function start() {
     return `Ramp ${r.id}, drawn ${pc(r.slope)} steep, ${r.source === 'LiDAR' ? 'from laser points' : 'an estimate'}: ${r.why}. The points alone give ${pc(r.lidar_slope)}, give or take ${pc(r.lidar_slope_error)}. `;
   }
   function pick(px, py) {
-    if (state.measure !== 'on' && !['curbs', 'network'].includes(state.overlay)) return;
+    if (state.measure !== 'on' && !['curbs', 'network', 'grip'].includes(state.overlay)) return;
     const p = hit(px, py); if (p === 'building') { ui.say.textContent = 'That is a building. Click the ground to measure.'; return; } if (!p) { ui.say.textContent = 'There is no data outside the block.'; return; }
     if (!first && describe(p)) return;
     if (state.measure !== 'on') return;
-    if (!first) { clear(pins); pin(p); first = p; const q = Q[at(...p)]; ui.say.replaceChildren(make('b', { textContent: `On the ${SURFACES[S[at(...p)]]}` }), `${q === MEASURED ? 'measured' : q === MODELLED ? 'modelled beside a curb' : 'estimated'}, ${metres(lowest + up(...p), 1)} above sea level. ${S[at(...p)] === RAMP ? aboutRamp(p) : ''}Click a second point.`); }
+    if (!first) { clear(pins); pin(p); first = p; const q = Q[at(...p)]; ui.say.replaceChildren(make('b', { textContent: `On the ${SURFACES[S[at(...p)]]}` }), `${q === MEASURED ? 'measured' : q === MODELLED ? 'modelled beside a curb' : 'estimated'}, ${metres(lowest + up(...p), 1)} above sea level. ${snowy() ? (d => d ? `Under ${cm(d)} of ${zone[at(...p)] === winter.packed ? 'packed ' : ''}snow. ` : open[zone[at(...p)]] ? 'Cleared of snow. ' : '')(snowAt(at(...p))) : ''}${S[at(...p)] === RAMP ? aboutRamp(p) : ''}Click a second point.`); }
     else { pin(p, first); measure(first, p); first = null; }
     redraw();
   }
@@ -284,15 +336,24 @@ async function start() {
   const pad = make('div', { id: 'pad' }); for (const [text, name, code] of [['\u2191', 'Walk ahead', 'KeyW'], ['\u2193', 'Walk back', 'KeyS']]) { const b = make('button', { textContent: text }); b.setAttribute('aria-label', name); b.onpointerdown = () => held.add(code); b.onpointerup = b.onpointerleave = b.onpointercancel = () => held.delete(code); pad.append(b); }
   ui.main.append(pad);
 
-  const hints = { none: 'Click two points on the ground to measure between them.', source: 'Blue was measured, purple is modelled from a curb height, orange was estimated. Click two points to measure.', network: 'Click a red part to see why a robot cannot get there.', curbs: 'Click a curb line for its height.' };
-  let fromOrbit = null;
+  const hints = { none: 'Click two points on the ground to measure between them.', source: 'Blue was measured, purple is modelled from a curb height, orange was estimated. Click two points to measure.', network: 'Click a red part to see why a robot cannot get there.', curbs: 'Click a curb line for its height.', grip: 'Click the road or the sidewalk for its slope and grip.' };
+  let fromOrbit = null, controls;
+  function weather() { // snow as the settings say, on everything that is drawn
+    clearFronts(); const y = land.attributes.position, edge = sides.geometry.attributes.position;
+    for (let k = 0; k < vertices; k++) spots[k * 3 + 1] = H[cellOf[k]] * step + snowAt(cellOf[k]); y.needsUpdate = true; for (const [c, k] of rim) edge.setY(c, H[k] * step + snowAt(k)); edge.needsUpdate = true;
+    each((o, k) => { let d = 0, p = 0, w = 0; if (snowy()) for (const c of four(k)) if (open[zone[c]]) w++; else { d += deep[c]; if (zone[c] === winter.packed) p++; } snow[o * 4] = d / 4; snow[o * 4 + 1] = p * 63.75; snow[o * 4 + 2] = w * 63.75; }); snowMap.needsUpdate = true;
+    far.material.color.set(snowy() ? '#dde2e6' : '#a3aa9c'); trees.dress(); first = null; clear(pins); air(); show(); tell(); for (const c of controls) c.hidden = !snowy();
+  }
   change = key => {
     if (key === 'view') {
       const walk = state.view === 'walk'; document.body.classList.toggle('walk', walk); orbit.enabled = !walk;
       if (walk) { fromOrbit = [camera.position.clone(), orbit.target.clone()]; camera.fov = 65; stand(); } else { camera.fov = 50; if (fromOrbit) { camera.position.copy(fromOrbit[0]); orbit.target.copy(fromOrbit[1]); } else home(); orbit.update(); }
       camera.updateProjectionMatrix(); ui.set('measure', walk ? 'off' : 'on');
     }
-    if (key === 'overlay' || key === 'measure') { first = null; clear(pins); ui.say.textContent = state.measure === 'on' || ['curbs', 'network'].includes(state.overlay) ? hints[state.overlay] : state.view === 'walk' ? 'Walk with W A S D or the arrow keys, and drag to look around. Turn measuring on to click two points.' : 'Measuring is off.'; }
+    if (key === 'overlay' || key === 'measure') { first = null; clear(pins); ui.say.textContent = state.measure === 'on' || ['curbs', 'network', 'grip'].includes(state.overlay) ? hints[state.overlay] : state.view === 'walk' ? 'Walk with W A S D or the arrow keys, and drag to look around. Turn measuring on to click two points.' : 'Measuring is off.'; }
+    if (key === 'snow') return ui.set('cleared', winter.cleared[['low', 'normal', 'high'].indexOf(state.snow)]);
+    if (key === 'season' || (key === 'cleared' && snowy())) weather();
+    if (key === 'sky') air();
     if (key === 'overlay' || (['climb', 'corners'].includes(key) && state.overlay === 'network')) show();
     redraw();
   };
@@ -304,21 +365,35 @@ async function start() {
   // The panel
   ui.choose('view', 'View', [['orbit', 'From above'], ['walk', 'Walk, 1.6 m']]);
   ui.choose('measure', 'Measure with two clicks', [['on', 'On'], ['off', 'Off']]);
-  ui.choose('overlay', 'Show', [['none', 'Plain'], ['source', 'Measured?'], ['network', 'Robot network'], ['curbs', 'Curbs']]);
+  ui.choose('overlay', 'Show', [['none', 'Plain'], ['source', 'Measured?'], ['network', 'Robot network'], ['curbs', 'Curbs'], ['grip', 'Grip']]);
   ui.choose('climb', 'Curb the robot climbs', [[.08, '8 cm'], [.1, '10 cm']]);
   ui.choose('corners', 'Where it crosses streets', [['mapped', 'Corners with a ramp'], ['any', 'Any corner']]);
-  ui.choose('season', 'Season', [['summer', 'Summer'], ['winter', 'Winter']], { coming: true });
-  ui.slide('cleared', 'Sidewalks cleared of snow', { show: percent }, { coming: true });
+  ui.choose('season', 'Season', [['summer', 'Summer'], ['winter', 'Winter, 5 cm snow']]);
+  controls = [ui.choose('snow', 'Winter case', [['low', 'Low grip'], ['normal', 'Normal'], ['high', 'High grip']]), ui.slide('cleared', 'Sidewalks cleared of snow', { show: v => `${percent(v)}, ${Math.floor(v * winter.order.length + .5)} of ${winter.order.length} fronts` })];
+  ui.choose('sky', 'Sky', [['sun', 'Sun'], ['cloud', 'Overcast']]);
   ui.choose('people', 'People', [['off', 'Off'], ['low', 'Low'], ['normal', 'Normal'], ['busy', 'Busy']], { coming: true });
   ui.choose('cars', 'Cars', [['off', 'Off'], ['normal', 'Normal']], { coming: true });
+  // What the robot can climb
+  const entry = (cells, tag = 'td') => make('tr', {}, ...cells.map(c => make(tag, { textContent: c }))), climbing = make('div', { id: 'climbing' }); ui.more.append(make('details', { open: !phone }, make('summary', { textContent: 'What the robot has the grip to climb' }), climbing));
+  const fresh = c => winter.winter[c].surfaces['fresh snow']; // the mixes are named by their numbers in fresh snow
+  const mixes = make('table', { id: 'mixes' }, entry(['Grip, fresh snow', 'Drag, fresh snow', 'Climbs in it', ...winter.cleared.map(v => `Within, ${percent(v)} cleared`)], 'th'), ...['low', 'normal', 'high'].flatMap(grip => ['low', 'normal', 'high'].map(drag => {
+    const q = ['low', 'normal', 'high'].map(c => winter.table.find(r => r.grip === grip && r.drag === drag && r.cleared === c)), e = entry([fresh(grip).grip, fresh(drag).drag, climbs(q[0].climb), ...q.map(r => percent(r.within))]); q.forEach((r, k) => { if (r.normal) e.children[3 + k].className = 'normal'; }); return e;
+  })));
+  function tell() { // follows the settings
+    const { surfaces, connected } = rules(), own = snowy() ? winter.cleared[['low', 'normal', 'high'].indexOf(state.snow)] : 0;
+    climbing.replaceChildren(make('table', {}, entry(['On', 'Grip', 'Drag', 'Climbs', 'Sidewalk within'], 'th'), ...Object.entries(surfaces).map(([name, q]) => entry([name, q.grip, q.drag, climbs(q.climb), percent(q.share)]))),
+      make('p', { textContent: snowy() ? `With ${fronts} of ${winter.order.length} fronts cleared, ${percent(within())} of the sidewalk is no steeper than the robot can climb on what lies there. In one connected piece: ${percent(connected)} with ${percent(own)} of the fronts cleared, against ${percent(winter.summer.normal.connected)} in summer.` : `In summer grip is no limit here: ${percent(within())} of the sidewalk is within it, ${percent(connected)} in one connected piece. In winter it is.` }),
+      make('small', { textContent: 'Climbs is grip minus drag: the steepest slope that grip alone can push it up. Sidewalk within is the share of all sidewalk no steeper than that, if all of it were in this state. The low case has the least grip and the most drag.' }));
+    if (snowy()) climbing.append(make('details', {}, make('summary', { textContent: 'Every mix of grip, drag and clearing' }), mixes));
+  }
   const line = (title, text) => make('li', {}, make('b', { textContent: title }), text);
-  const unreal = ui.list(`What is not real here (${limits.length})`, limits.map(i => line(i.title, i.text)), !phone);
+  const unreal = ui.list(`What is not real here (${limits.length})`, limits.map(i => { const e = line(i.title, i.text); i.links.forEach((q, k) => e.append(k ? ', ' : ' Sources: ', make('a', { href: q.url, target: '_blank', rel: 'noopener', textContent: q.name }))); return e; }), !phone);
   ui.list('Credits and data', [...meta.credits.map(c => { const i = line('', `${c.what}. ${c.licence}. ${c.date}.`); i.firstChild.append(make('a', { href: c.url, target: '_blank', rel: 'noopener', textContent: c.name })); return i; }), line('Not affiliated', 'None of these made or approved this page.')], false);
   ui.main.append(make('button', { id: 'notreal', textContent: `Not real here: ${limits.length} things`, onclick() { ui.aside.classList.remove('small'); ui.fold.textContent = 'Less'; unreal.open = true; unreal.scrollIntoView({ block: 'start' }); } }));
   if (phone) ui.fold.click();
 
   function fit() { const w = ui.main.clientWidth, h = ui.main.clientHeight; renderer.setPixelRatio(Math.min(devicePixelRatio, w <= 700 ? 1.5 : 2)); renderer.setSize(w, h, false); camera.aspect = w / h; camera.updateProjectionMatrix(); redraw(); }
-  addEventListener('resize', fit); fit(); home(); show(); renderer.shadowMap.needsUpdate = true;
+  addEventListener('resize', fit); fit(); home(); weather();
   let last = performance.now(), busy = false;
   renderer.setAnimationLoop(now => {
     if (busy) return; const dt = Math.min(.1, (now - last) / 1000); last = now;
@@ -328,7 +403,7 @@ async function start() {
   ui.say.textContent = hints.none;
 
   window.lab = {
-    state, measure, home, set: ui.set, surface: p => inside(p) ? SURFACES[S[at(...p)]] : null,
+    state, measure, home, within, set: ui.set, surface: p => inside(p) ? SURFACES[S[at(...p)]] : null,
     look(eye, target) { camera.position.copy(put(eye[0], eye[1], eye[2])); orbit.target.copy(put(target[0], up(target[0], target[2]) + target[1], target[2])); orbit.update(); redraw(); },
     pixel(p) { const v = put(p[0], up(...p), p[1]).project(camera), b = ui.canvas.getBoundingClientRect(); return [b.left + (v.x + 1) / 2 * b.width, b.top + (1 - v.y) / 2 * b.height]; },
     curbs: () => meta.curbs.map(c => c.line).filter(l => l.length > 1).map(l => { const i = (l.length - 1) >> 1, a = l[i], b = l[i + 1]; return [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2]; }),

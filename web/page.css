@@ -18,3 +18,6 @@ details { border-top: 1px solid #e6e6e2; padding: 8px 0; font-size: 13px } summa
 #stop { position: absolute; inset: 0; display: grid; place-content: center; padding: 24px; text-align: center; background: #fff }
 @media (max-width: 700px) { aside { top: auto; bottom: 8px; left: 8px; right: 8px; width: auto; max-height: 48dvh; padding: 12px } aside.small { max-height: 172px } #fold { display: block; float: right; flex: none; padding: 4px 12px; background: #f0f0ee } button { min-height: 40px } aside > p { display: none } output { clear: both; margin: 0 0 8px } h1 { font-size: 16px; line-height: 40px; margin: 0 }
   #notreal { top: 8px; right: 8px; bottom: auto } #pad { bottom: 196px; right: 12px } }
+[hidden] { display: none !important; }
+td, th { text-align: left; padding: 2px 8px 2px 0; font-size: 12px; vertical-align: top; } th { font-weight: 600; } td.normal { font-weight: 700; outline: 1.5px solid currentColor; outline-offset: -1px; padding-left: 4px; }
+#climbing details { margin-top: 6px; }

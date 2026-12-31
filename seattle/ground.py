@@ -741,7 +741,7 @@ def build():
                       "slope are theirs (measured); else square to the curb, 8.3% where possible (estimated)",
                       measured=sum(r.source == "LiDAR" for r in ramps), estimated=sum(r.source != "LiDAR" for r in ramps),
                       error="lidar_slope_error, one standard error; on made-up ramps at this density slopes were off by 2.7 points (root mean square)", not_placed=listed,
-                      placed=[dict(id=r.id, slope=round(r.slope, 3), run=round(r.run, 2), width=round(r.width, 2),
+                      placed=[dict(id=r.id, point=[float(v) for v in r.point], out=[float(v) for v in r.out], slope=round(r.slope, 3), run=round(r.run, 2), width=round(r.width, 2),
                                    landing_m=round(r.landing, 2), note=r.note, source=r.source, faces=r.faces, direction_note=r.direction_note,
                                    direction_margin=round(r.margin, 1), city_direction_off_deg=r.city_off,
                                    lidar_slope=round(r.lidar_slope, 3), lidar_slope_error=round(r.lidar_error, 3),

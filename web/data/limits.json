@@ -1,68 +1,158 @@
 {
- "version": "3a9460461dff2774",
+ "version": "e3d6481473b1d6dc",
  "items": [
   {
    "id": "facades",
    "title": "No windows, doors or real colours",
-   "text": "No facade was measured. Walls are plain on purpose, and their colour is ours."
+   "text": "No facade was measured. Walls are plain on purpose, and their colour is ours.",
+   "links": []
   },
   {
    "id": "curbs",
    "title": "Most curb heights are estimates",
    "text": "LiDAR shows a clear step on 13 of 28 curb sides. The others have a weak fit or the usual height here.",
+   "links": [],
    "count": 15
   },
   {
    "id": "curb_repeat",
    "title": "Measured curbs do not always repeat",
-   "text": "Only 7 of 13 measured curbs come out within 0.05 m when each half of the street is measured alone; our goal was 80%. With a tenth of the points left out, 2 of them sometimes fail the test. On made-up streets blurred like this LiDAR, a 15.2 cm curb reads about 1.7 cm low and a 20 cm curb about 2.2 cm low; we did not correct that. No curb was checked with a ruler."
+   "text": "Only 7 of 13 measured curbs come out within 0.05 m when each half of the street is measured alone; our goal was 80%. With a tenth of the points left out, 2 of them sometimes fail the test. On made-up streets blurred like this LiDAR, a 15.2 cm curb reads about 1.7 cm low and a 20 cm curb about 2.2 cm low; we did not correct that. No curb was checked with a ruler.",
+   "links": []
   },
   {
    "id": "road_edges",
    "title": "Some road edges may be in the wrong place",
    "text": "8 of 28 curb lines were not found in LiDAR and are drawn at half the city's street width, or at a usual width where the city gives none. Corners are drawn with one assumed radius of 3 m.",
+   "links": [],
    "count": 8
   },
   {
    "id": "unreachable",
    "title": "Part of the sidewalk cannot be reached",
-   "text": "With ramps only, a robot 0.67 m wide can reach 1330 of 1870 m2 of sidewalk and ramp in one piece; the rest is 15 separate pieces. Climbing 8 cm curbs does not help a robot that crosses only at corners where the city has a ramp: still 1330 m2, whatever we assume about curb heights. If it could cross at any corner, which our rules do not allow: 1722 m2 with curbs as recorded, 1330 m2 with measured curbs only, 1654 m2 with every curb 2 cm higher, 1330 m2 with every curb 5 cm higher, 1722 m2 with every curb 5 cm lower. Planned pavement that was too steep or off the laser points is drawn as yard: 77 m2 of sidewalk and 44 m2 of road."
+   "text": "With ramps only, a robot 0.67 m wide can reach 1330 of 1870 m2 of sidewalk and ramp in one piece; the rest is 15 separate pieces. Climbing 8 cm curbs does not help a robot that crosses only at corners where the city has a ramp: still 1330 m2, whatever we assume about curb heights. If it could cross at any corner, which our rules do not allow: 1722 m2 with curbs as recorded, 1330 m2 with measured curbs only, 1654 m2 with every curb 2 cm higher, 1330 m2 with every curb 5 cm higher, 1722 m2 with every curb 5 cm lower. Planned pavement that was too steep or off the laser points is drawn as yard: 77 m2 of sidewalk and 44 m2 of road.",
+   "links": []
   },
   {
    "id": "ramps",
    "title": "Most ramps are drawn, not measured",
-   "text": "13 ramps stand at the city's points, with short landings we drew. For 3 the laser points show which way the ramp faces, square to the curb, and how steep it is; for the others they cannot, so those are estimates: square to the curb, though the city often says at an angle, and 8.3% steep or less where the hill allows. 4 could not be placed. Steeper than the city's 8.3%: CBR-30664 (24%), CBR-39234 (25%). Those two are doubtful: a bank stands behind them, and the points there do not look like a ramp."
+   "text": "13 ramps stand at the city's points, with short landings we drew. For 3 the laser points show which way the ramp faces, square to the curb, and how steep it is; for the others they cannot, so those are estimates: square to the curb, though the city often says at an angle, and 8.3% steep or less where the hill allows. 4 could not be placed. Steeper than the city's 8.3%: CBR-30664 (24%), CBR-39234 (25%). Those two are doubtful: a bank stands behind them, and the points there do not look like a ramp.",
+   "links": []
   },
   {
    "id": "ground",
    "title": "Not all ground was measured",
-   "text": "54% of the ground cells are labelled measured: three laser points within 1 m, none that disagrees by over 0.15 m, and not under a building, on a ramp or beside an estimated curb. Another 4%, within 0.5 m of a curb, are modelled from the curb height. Ground under buildings is filled in and not shown."
+   "text": "54% of the ground cells are labelled measured: three laser points within 1 m, none that disagrees by over 0.15 m, and not under a building, on a ramp or beside an estimated curb. Another 4%, within 0.5 m of a curb, are modelled from the curb height. Ground under buildings is filled in and not shown.",
+   "links": []
   },
   {
    "id": "roofs",
    "title": "Roofs are 1 m squares",
-   "text": "Roof heights come from LiDAR in 1 m squares; 418 of 9969 had no points and copy a neighbour. In the drawing, 247 cells more take the height of the roof beside them, most of them along walls where the city outline is a little off. Buildings end at the edge of the block."
+   "text": "Roof heights come from LiDAR in 1 m squares; 418 of 9969 had no points and copy a neighbour. In the drawing, 247 cells more take the height of the roof beside them, most of them along walls where the city outline is a little off. Buildings end at the edge of the block.",
+   "links": []
   },
   {
    "id": "crowns",
    "title": "Tree crowns are mostly estimates",
-   "text": "58 of 69 crown widths are estimates, from a fit to small trees that stand alone or from the least LiDAR saw. Big crowns are probably too small. The survey was flown in mid-April, when leaves were thin. The shape of trunks, branches and leaves is ours."
+   "text": "58 of 69 crown widths are estimates, from a fit to small trees that stand alone or from the least LiDAR saw. Big crowns are probably too small. The survey was flown in mid-April, when leaves were thin. The shape of trunks, branches and leaves is ours.",
+   "links": []
   },
   {
    "id": "trunks",
    "title": "Some trees stand in an odd place",
    "text": "The city's position puts 4 trunks on our road or sidewalk. We did not move them.",
+   "links": [],
    "count": 4
   },
   {
    "id": "missing",
    "title": "Not here yet",
-   "text": "Poles, wires, signs, hedges, parked cars, road paint, people, snow and the robot itself."
+   "text": "Poles, wires, signs, hedges, parked cars, road paint, people and the robot itself.",
+   "links": []
+  },
+  {
+   "id": "winter_grip_is_a_choice_not_a_measurement",
+   "title": "Grip is a choice, not a measurement",
+   "text": "No source covers a small rubber wheel at walking speed near 0 C. These are our picks from car tyres, shoe rubber and lab samples, which disagree. Summer uses one grip everywhere, grass included. Grip, dry concrete: 0.8. Basis: guess by Elm Street Lab, \"tuned so that it climbs what a real one does\". Grip, cleared, wet: 0.6 (low case 0.4, high case 0.7). Basis: wet concrete, car tyres 0.45 to 0.75 (Marks); the low value is our margin, a guess. Grip, fresh snow: 0.25 (low case 0.2, high case 0.5). Basis: car tyres 0.10 to 0.25 (Cenek), lab rubber at -10 C 0.55 to 0.74 (Edinburgh thesis). Grip, packed snow: 0.3 (low case 0.2, high case 0.45). Basis: car tyres 0.30 to 0.55 (Marks), a robot on a groomed skiway 0.46 (Cool Robot). Grip, ice: 0.1 (low case 0.05, high case 0.2). Basis: rubber on ice near 0 C (Aalborg), boots 0.08 to 0.20 (bench test).",
+   "links": [
+    {
+     "name": "Elm Street Lab",
+     "url": "https://github.com/jpig18/elm-street-lab/blob/HEAD/robot/ASSUMPTIONS.md"
+    },
+    {
+     "name": "Marks",
+     "url": "https://saferroadsconference.com/wp-content/uploads/2016/05/4-MARKS-C-Pavement-skid-resistanceFP.pdf"
+    },
+    {
+     "name": "Cenek",
+     "url": "https://saferroadsconference.com/wp-content/uploads/2016/05/Peter-Cenek-Frictional-Characteristics-Roadside-Grass-Types.pdf"
+    },
+    {
+     "name": "Edinburgh thesis",
+     "url": "https://era.ed.ac.uk/bitstreams/3c0c953e-d639-4bf8-846c-62037078792d/download"
+    },
+    {
+     "name": "Cool Robot",
+     "url": "https://crobots.engineering.dartmouth.edu/papers/Crobots_ICRA_2006.pdf"
+    },
+    {
+     "name": "Aalborg",
+     "url": "https://vbn.aau.dk/ws/files/505520545/1_s2.0_S0301679X22006351_main.pdf"
+    },
+    {
+     "name": "bench test",
+     "url": "https://pmc.ncbi.nlm.nih.gov/articles/PMC4917907"
+    }
+   ]
+  },
+  {
+   "id": "winter_snow_probably_holds_the_robot_back_more_than_here",
+   "title": "Snow probably holds the robot back more than here",
+   "text": "Drag is a share of the load on each wheel, on every wheel. It was measured on a robot with wheels twice as large as ours, and small wheels drag more. The steepest slope the robot can climb is grip minus drag: by grip alone, without its motors, its balance or a run-up. Drag, fresh snow: 0.2 (low case 0.3, high case 0.1). Basis: 0.21 for a whole robot on 0.51 m wheels (Cool Robot); the range is a guess. Drag, packed snow: 0.1. Basis: 0.09 to 0.11 on a groomed skiway (Cool Robot). Drag, cleared, wet: 0. Basis: guess: small beside the others. Drag, ice: 0. Basis: guess: small beside the others.",
+   "links": [
+    {
+     "name": "Cool Robot",
+     "url": "https://crobots.engineering.dartmouth.edu/papers/Crobots_ICRA_2006.pdf"
+    }
+   ]
+  },
+  {
+   "id": "winter_which_fronts_are_cleared_is_a_guess",
+   "title": "Which fronts are cleared is a guess",
+   "text": "We found no survey for Seattle. A front is the sidewalk nearest one building; it is cleared as a whole or not at all, to bare wet concrete, and chance picks which. A ramp is cleared only if the two fronts nearest to it on its sidewalk are. The snow that is shovelled away is not drawn as a bank. Fronts cleared: 50% (low case 30%, high case 75%). Basis: guess; Regina, a city used to snow, reports 86.6% without saying how it was counted (Global News).",
+   "links": [
+    {
+     "name": "Global News",
+     "url": "https://globalnews.ca/news/9389806/regina-sidewalk-snow-removal-bylaw-enforcement-one-year"
+    }
+   ]
+  },
+  {
+   "id": "winter_where_ice_lies_is_a_guess",
+   "title": "Where ice lies is a guess",
+   "text": "Ice lies in patches about half a metre wide, on cleared pavement and in gutters. The robot cannot see it, so the page shows it only in the \"Grip\" view. In gutters it is under the snow and the wheel pushes that snow too. Ice on pavement: 2%. Basis: guess, share of sidewalk, ramps and gutters; no source. Gutter width: 0.4. Basis: guess, metres.",
+   "links": []
+  },
+  {
+   "id": "winter_snow_depth_is_a_picked_day_not_a_forecast",
+   "title": "Snow depth is a picked day, not a forecast",
+   "text": "One fresh fall lies evenly on open ground. Steps are rounded off, so there is more snow in gutters and less on edges. Wheels sink most of the way in. No wind, slush, thaw or footprints. The light is that of 15 January at midday, and trees that drop their leaves are bare; the shape of their twigs is ours. Snow depth: 5 cm. Basis: 38 of 63 Seattle winters had such a day (NOAA, Sea-Tac). Wheels sink: 4 cm. Basis: estimated: 3 to 4 cm by a formula fitted to military trucks (CRREL). Packed snow depth: 1 cm. Basis: guess: what the same formula leaves under a wheel. Snow under evergreens: 50%. Basis: guess, share of the snow that is missing there. Lane that cars pack: 2.4. Basis: guess, metres from the curb where it begins; nearer, snow stays fresh. Roofs hold snow up to: 45. Basis: guess, degrees.",
+   "links": [
+    {
+     "name": "NOAA, Sea-Tac",
+     "url": "https://www.ncei.noaa.gov/data/global-historical-climatology-network-daily/access/USW00024233.csv"
+    },
+    {
+     "name": "CRREL",
+     "url": "https://erdc-library.erdc.dren.mil/server/api/core/bitstreams/81b728f8-86ec-4ef8-e053-411ac80adeb3/content"
+    }
+   ]
   },
   {
    "id": "not_a_test",
    "title": "This is a practice block",
-   "text": "It was used to build the method, so nothing here is a test result or a safety claim about a real sidewalk."
+   "text": "It was used to build the method, so nothing here is a test result or a safety claim about a real sidewalk.",
+   "links": []
   }
  ]
 }

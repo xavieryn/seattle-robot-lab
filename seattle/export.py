@@ -8,20 +8,22 @@ import gzip
 import hashlib
 import itertools
 import json
+import re
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import numpy as np
 import shapely
 from scipy.interpolate import RegularGridInterpolator
-from scipy.ndimage import distance_transform_edt
+from scipy.ndimage import distance_transform_edt, maximum_filter
 
-from seattle import curbs, fetch, frame, ground, things
+from seattle import curbs, fetch, frame, ground, seasons, things
 
 OUT = Path(__file__).resolve().parent.parent / "web" / "data"
 STEP = 0.002  # metres, of the heights in the file
 STAMP = 16  # letters of the stamp at the end of every file
 ROOF, ROOF_FILLED, WALL = range(3)
+SNOW = 4  # added to the kind of a roof triangle that holds snow
 CLIMBS = 0.08, 0.10  # metres, the robot's choices on the page
 ANY_RAMP = 0.30  # steeper than every ramp here
 FINE, COARSE = 0.01, 0.015  # metres the drawn ground may miss the grid: pavement, and the rest
@@ -29,6 +31,7 @@ TOP = 128  # cells along the largest squares of the mesh
 CONIFERS = {"Abies", "Calocedrus", "Cedrus", "Chamaecyparis", "Cryptomeria", "Cupressus", "Juniperus", "Picea", "Pinus",
             "Pseudotsuga", "Sequoia", "Sequoiadendron", "Taxus", "Thuja", "Tsuga"}
 SUMMER = datetime.datetime(2026, 7, 15, 22, 30, tzinfo=datetime.UTC)  # 15:30 in Seattle
+WINTER = datetime.datetime(2026, 1, 15, 20, 20, tzinfo=datetime.UTC)  # 12:20 in Seattle, the sun at its highest
 
 
 def sun(when):
@@ -68,18 +71,23 @@ def _points(n, s, middle):
             (np.concatenate([i + one, j + h]), np.concatenate([j + h, i])))
 
 
-def mesh(z, allowed, top=TOP):
+def mesh(z, allowed, top=TOP, must=None):
     """(vertices as row and column, triangles) that miss z by no more than `allowed` at any grid point.
+
+    z may be several surfaces, one on another, each with its own `allowed`: the same triangles then fit all of them.
+    Points of `must` are always vertices.
 
     Triangles are halved where they miss. A point is used only with every coarser point it hangs on,
     so neighbours always share whole edges and there are no cracks. z is a square of k * top + 1 points.
     """
-    n = len(z)
-    assert z.shape == (n, n) and (n - 1) % top == 0
+    surfaces, allowed = (z[None], allowed[None]) if z.ndim == 2 else (z, allowed)
+    n = surfaces.shape[1]
+    assert surfaces.shape[1:] == (n, n) and (n - 1) % top == 0
     levels = [(s, middle, *_points(n, s, middle)) for s, middle in _levels(top)]
-    used = np.zeros((n, n), bool)
-    for *_, i, j, a, b in levels:  # first the points that are off their own line by half of what is allowed
-        used[i, j] = np.abs((z[a] + z[b]) / 2 - z[i, j]) > allowed[i, j] / 2
+    used = np.zeros((n, n), bool) if must is None else must.copy()
+    for z, most in zip(surfaces, allowed):
+        for *_, i, j, a, b in levels:  # first the points that are off their own line by half of what is allowed
+            used[i, j] |= np.abs((z[a] + z[b]) / 2 - z[i, j]) > most[i, j] / 2
     while True:
         # Whatever a used point hangs on is used too, from fine to coarse.
         for s, middle, i, j, *_ in reversed(levels):
@@ -94,12 +102,15 @@ def mesh(z, allowed, top=TOP):
                 continue
             used[i - h, j - h] |= need
         # Surface the used points give: each other point lies halfway between the ends of its line.
-        flat = z.copy()
+        bad, lines = np.zeros((n, n), bool), []
         for *_, i, j, a, b in levels:
             unused = ~used[i, j]
-            i, j, a, b = i[unused], j[unused], tuple(k[unused] for k in a), tuple(k[unused] for k in b)
-            flat[i, j] = (flat[a] + flat[b]) / 2
-        bad = np.abs(flat - z) > allowed
+            lines.append((i[unused], j[unused], tuple(k[unused] for k in a), tuple(k[unused] for k in b)))
+        for z, most in zip(surfaces, allowed):
+            flat = z.copy()
+            for i, j, a, b in lines:
+                flat[i, j] = (flat[a] + flat[b]) / 2
+            bad |= np.abs(flat - z) > most
         if not bad.any():
             break
         used |= bad  # the few where small misses added up
@@ -240,7 +251,29 @@ def building_mesh(b, g):
                 k, a, c = cell(*(p + (q - p) * (s + t) / 2)), p + (q - p) * s, p + (q - p) * t
                 if not opened[k]:
                     wall(a, c, (top(*k, *a), top(*k, *c)), (foot(*a), foot(*c)))
-    return np.array(out, float).reshape(-1, 3, 3), np.array(kinds, int)
+    out, kinds = np.array(out, float).reshape(-1, 3, 3), np.array(kinds, int)
+    # Every triangle faces out: roofs up, walls to the lower side. Shadows depend on it.
+    way = np.cross(out[:, 1] - out[:, 0], out[:, 2] - out[:, 0])
+    way /= np.maximum(np.linalg.norm(way, axis=1), 1e-12)[:, None]
+    middle, wall_sides = out.mean(1), []
+    for side in (0.05, -0.05):
+        p = middle + side * way
+        i, j = (np.floor((p[:, k] - v) / r.cell).astype(int).clip(0, m - 1) for k, v, m in ((2, r.z0, nz), (0, r.x0, nx)))
+        wall_sides.append(np.where(shapely.contains_xy(shape, p[:, 0], p[:, 2]) & ~opened[i, j], h[i, j], -np.inf))
+    turn = np.where(kinds == WALL, wall_sides[0] > wall_sides[1], way[:, 1] < 0)
+    out[turn] = out[turn][:, [0, 2, 1]]
+    return out, kinds
+
+
+def with_snow(b, triangles, kinds):
+    """The kinds of a building's triangles, with SNOW added for roofs that hold it.
+
+    Read from the roof grid: in the drawing a roof steeper than 45 degrees is a stair of flat squares.
+    """
+    r = b.levels
+    holds, middle = seasons.holds_snow(tidy(r)[0]), triangles.mean(1)
+    i, j = (((middle[:, k] - v) // r.cell).astype(int).clip(0, m - 1) for k, v, m in ((2, r.z0, holds.shape[0]), (0, r.x0, holds.shape[1])))
+    return kinds + SNOW * ((kinds != WALL) & holds[i, j])
 
 
 def stamp(g, buildings, trees):
@@ -248,6 +281,7 @@ def stamp(g, buildings, trees):
     code = hashlib.sha256()
     for file in sorted(Path(__file__).parent.glob("*.py")):
         code.update(file.read_bytes())
+    code.update(seasons.ASSUMPTIONS.read_bytes())
     for a in (g.H, g.S, g.Q):
         code.update(a.tobytes())
     code.update(json.dumps([[b.id, b.base, b.eave, b.ridge, b.outline.wkt] for b in buildings] + [list(t) for t in trees], default=str).encode())
@@ -317,12 +351,54 @@ def read_ground(folder):
     return np.column_stack([rows, columns]), index.reshape(-1, 3)
 
 
+def read_snow(folder):
+    """The Plan as the page reads it."""
+    meta = json.loads((Path(folder) / "meta.json").read_text())
+    n, meta = meta["grid"]["n"], meta["seasons"]
+    raw = np.frombuffer(gzip.decompress((Path(folder) / "snow.bin.gz").read_bytes()), np.uint8)[:-STAMP]
+    rows = [np.cumsum(raw[o:o + k * k].reshape(k, k), axis=1, dtype=np.uint8) for o, k in
+            ((0, n), (n * n, n), (2 * n * n, n // 2), (2 * n * n + n * n // 4, n // 2))]
+    S = read_grid(folder)[1]
+    ice, slope = (np.where(np.isin(S, [ground.ROAD, ground.SIDEWALK, ground.RAMP]), seasons._blocks(a), 0) for a in rows[2:])
+    return seasons.Plan((rows[0] * meta["depth_step"]).astype(np.float32), rows[1], meta["needs"], meta["fronts"], meta["order"],
+                        ice, slope, meta["seed"])
+
+
+def _snow(g, buildings, trees, plan):
+    """(arrays of snow.bin.gz, their part of meta.json)."""
+    # Slope and ice are kept by 2 x 2 cells; which of the cells they count for is in the surface grid.
+    change = lambda a: np.diff(a, axis=1, prepend=np.uint8(0))
+    spread = [seasons._any(plan.ice), seasons._any(plan.slope)]
+    rows = {}
+    for name in ("summer", "winter"):
+        rows[name] = {}
+        for case in seasons.CASES if name == "winter" else ("normal",):
+            s = seasons.make(g, buildings, trees, name, case, plan=plan)
+            rows[name][case] = dict(fronts=len(s.fronts), within=round(s.within, 4), connected=round(seasons.connected(g, plan, s), 4),
+                                    surfaces={k: dict(grip=v.grip, drag=v.drag, climb=v.climb, share=round(v.share, 4)) for k, v in s.climb.items()})
+    meta = dict(depth_step=seasons.DEPTH_STEP, slope_step=seasons.SLOPE_STEP, packed=seasons.PACKED_ZONE, names=seasons.NAMES,
+                needs=plan.needs, order=plan.order, fronts=plan.fronts, seed=plan.seed, cleared=seasons.CLEARED, ice_share=seasons.ICE_SHARE,
+                sink=seasons.SINK, table=[r | dict(climb=round(r["climb"], 4), within=round(r["within"], 4)) for r in seasons.table(g, plan)], **rows)
+    return [change((plan.depth / seasons.DEPTH_STEP).round().astype(np.uint8)), change(plan.zone), *map(change, spread)], meta
+
+
 def edge_error(g, streets):
     """How far LiDAR curbs lie from half the city's street width (the usual one where the city gives none), which places the other curbs."""
     half = dict(zip((f["attributes"]["COMPKEY"] for f in streets), curbs.half_widths(streets)))
     off = [abs(c.line.interpolate(0.5, normalized=True).distance(g.streets[c.street_id]) - half[c.street_id])
            for c in g.curbs if c.placed == "LiDAR"]
     return dict(median=round(float(np.median(off)), 2), worst=round(max(off), 2), curbs=len(off))
+
+
+def _told(group):
+    """A group of assumptions as one text, and the links in it."""
+    link = r"\[([^]]+)\]\((\S+?)\)"
+    rows, links = [], {}
+    for r in group["rows"]:
+        values = r["normal"] if r["low"] == r["normal"] == r["high"] else f"{r['normal']} (low case {r['low']}, high case {r['high']})"
+        rows.append(f"{r['what']}: {values}. Basis: {re.sub(link, lambda m: m[1], r['basis'])}.")
+        links |= {url: name for name, url in re.findall(link, r["basis"])}
+    return " ".join([group["text"], *rows]), [dict(name=name, url=url) for url, name in links.items()]
 
 
 def limits(g, houses, plants, stable):
@@ -347,7 +423,7 @@ def limits(g, houses, plants, stable):
         climbing = (f"Climbing 8 cm curbs does not help a robot that crosses only at corners where the city has a ramp: still "
                     f"{legal['as recorded']:.0f} m2, whatever we assume about curb heights. If it could cross at any corner, which our "
                     f"rules do not allow: {told(wide)}.")
-    item = lambda id, title, text, **more: dict(id=id, title=title, text=text, **more)
+    item = lambda id, title, text, links=(), **more: dict(id=id, title=title, text=text, links=links, **more)
     return [
         item("facades", "No windows, doors or real colours",
              "No facade was measured. Walls are plain on purpose, and their colour is ours."),
@@ -388,7 +464,8 @@ def limits(g, houses, plants, stable):
              "The shape of trunks, branches and leaves is ours."),
         item("trunks", "Some trees stand in an odd place",
              f"The city's position puts {len(doubtful)} trunks on our road or sidewalk. We did not move them.", count=len(doubtful)),
-        item("missing", "Not here yet", "Poles, wires, signs, hedges, parked cars, road paint, people, snow and the robot itself."),
+        item("missing", "Not here yet", "Poles, wires, signs, hedges, parked cars, road paint, people and the robot itself."),
+        *(item(q["id"], q["title"], *_told(q)) for q in seasons.assumptions()),
         item("not_a_test", "This is a practice block",
              "It was used to build the method, so nothing here is a test result or a safety claim about a real sidewalk."),
     ]
@@ -401,7 +478,7 @@ def _end(g, name):
     return [round(float(v), 2) for v in next(r.point for r in g.ramps if r.id == name)]
 
 
-def write(g, buildings, trees, out=OUT):
+def write(g, buildings, trees, out=OUT, plan=None):
     out = Path(out)
     out.mkdir(parents=True, exist_ok=True)
     n = len(g.x)
@@ -415,7 +492,17 @@ def write(g, buildings, trees, out=OUT):
     z = np.pad(lowest + steps * STEP, ((0, 1), (0, 1)), mode="edge")
     allowed = np.pad(np.where(np.isin(g.S, [ground.VERGE, ground.YARD, ground.BUILDING]), COARSE, FINE), ((0, 1), (0, 1)), mode="edge")
     under = np.pad(things.blocked(g, buildings, []), ((0, 1), (0, 1)), mode="edge")
-    verts, tris = mesh(z, np.where(under, 1.0, allowed))
+    plan = plan or seasons.lay(g, buildings, trees)
+    snow, winter = _snow(g, buildings, trees, plan)
+    jobs.append(pool.submit(_pack, out / "snow.bin.gz", version, *snow))
+    # The same triangles carry the snow, within twice as much, and every edge where clearing may start or stop.
+    # Those edges are kept to 0.1 m, the size of the dots in the picture on the ground; finer ones cost half the frame rate.
+    edge = np.pad((np.diff(plan.zone, axis=0, append=plan.zone[-1:]) != 0) | (np.diff(plan.zone, axis=1, append=plan.zone[:, -1:]) != 0), ((0, 1), (0, 1)))
+    must = np.zeros_like(edge)
+    must[::2, ::2] = maximum_filter(edge, 3)[::2, ::2]
+    depth = np.pad(plan.depth.astype(float), ((0, 1), (0, 1)), mode="edge")
+    allowed = np.where(under, 1.0, allowed)
+    verts, tris = mesh(np.stack([z, z + depth]), np.stack([allowed, 2 * allowed]), must=must & ~under)
     p = verts[tris]
     spots = np.concatenate([p, (p + p[:, [1, 2, 0]]) // 2, p.mean(1, keepdims=True).astype(int)], 1)
     tris = tris[~under[spots[..., 0], spots[..., 1]].all(1)]
@@ -427,7 +514,7 @@ def write(g, buildings, trees, out=OUT):
     low = corner - [1, 10, 1]
     size = 0.003  # metres, step of the coordinates in the file
     jobs.append(pool.submit(_pack, out / "buildings.bin.gz", version, ((solid - low) / size).round().clip(0, 65535).astype(np.uint16).reshape(-1, 3),
-                            np.concatenate([k for _, k in made]).astype(np.uint8)))
+                            np.concatenate([with_snow(b, *m) for b, m in zip(buildings, made)]).astype(np.uint8)))
 
     networks, labels = [], []
     pavement = ground._pavement(g, None, ANY_RAMP)
@@ -456,7 +543,7 @@ def write(g, buildings, trees, out=OUT):
                                   highest_m=most, line=np.round(shapely.get_coordinates(part), 2).tolist()))
     errors = g.manifest["elevation"]["error"]
     day = lambda name: fetch.source(name)["time"][:10]
-    up, east, south = sun(SUMMER)
+    suns = {name: [east, up, south] for name, (up, east, south) in (("summer", sun(SUMMER)), ("winter", sun(WINTER)))}
     vertices, triangles = drawn.result()
     meta = dict(
         version=version, block=frame.BLOCK, cell=ground.CELL,
@@ -469,7 +556,7 @@ def write(g, buildings, trees, out=OUT):
                     height_from=t.height_from, crown_from=t.crown_from, crown_note=t.crown_note, doubtful=t.doubtful) for t in trees],
         ramps=[dict(id=r["id"], x=round(p.point[0], 2), z=round(p.point[1], 2), slope=r["slope"], source=r["source"], why=r["direction_note"],
                     lidar_slope=r["lidar_slope"], lidar_slope_error=r["lidar_slope_error"]) for r, p in zip(g.manifest["ramps"]["placed"], g.ramps)],
-        curbs=lines, network=networks, sun=dict(summer=[east, up, south]), flown=fetch.flown_there()[:10], flown_utc=fetch.flown(),
+        curbs=lines, network=networks, sun=suns, seasons=winter, flown=fetch.flown_there()[:10], flown_utc=fetch.flown(),
         errors=dict(rise_m={k: v["held_out"]["p95"] for k, v in errors.items()},
                     edge_m=edge_error(g, streets), corner_radius_m=ground.CORNER_RADIUS),
         credits=[

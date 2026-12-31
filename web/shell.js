@@ -23,12 +23,12 @@ export function shell({ title, lead, state, change }) {
       const show = () => { for (const b of row.children) b.setAttribute('aria-pressed', b.dataset.v === String(state[key])); };
       setters[key] = v => { state[key] = v; show(); change(key); };
       for (const [v, name] of options) { const b = make('button', { textContent: name, disabled: coming, onclick: () => setters[key](v) }); b.dataset.v = v; row.append(b); }
-      show(); box.append(row);
+      show(); box.append(row); return box;
     },
     slide(key, text, { min = 0, max = 1, step = .01, show = v => v }, { coming = false } = {}) {
       const box = setting(text, coming), b = make('b', { textContent: show(state[key]) }), i = make('input', { type: 'range', min, max, step, value: state[key], disabled: coming });
       i.setAttribute('aria-label', text); setters[key] = v => { i.value = v; state[key] = +v; b.textContent = show(+v); change(key); };
-      i.oninput = () => setters[key](i.value); box.firstChild.append(b); box.append(i);
+      i.oninput = () => setters[key](i.value); box.firstChild.append(b); box.append(i); return box;
     },
     bar(ramp, left, right, note = '') { const k = make('div', { className: 'key' }); k.style.background = css(ramp); legend.replaceChildren(k, make('div', { className: 'ends' }, make('span', { textContent: left }), make('span', { textContent: right })), make('small', { textContent: note })); },
     dots(list, note = '') { const d = make('div', { className: 'dots' }); for (const [color, text] of list) { const i = make('i'); i.style.background = color; d.append(make('span', {}, i, text)); } legend.replaceChildren(d, make('small', { textContent: note })); },

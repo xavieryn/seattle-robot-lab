@@ -9,13 +9,14 @@ from types import SimpleNamespace
 
 import numpy as np
 import shapely
-from scipy.ndimage import binary_erosion, maximum_filter, minimum_filter
+from scipy.ndimage import binary_erosion, distance_transform_edt, maximum_filter, minimum_filter
 
 ROOT = Path(__file__).parents[1]
 sys.path.insert(0, str(ROOT))
-from seattle import fetch, frame, ground, things  # noqa: E402
+from seattle import fetch, frame, ground, seasons, things  # noqa: E402
 
 SUN = np.array([0.792, -0.515, 0.327])  # up, east, south, 15:30 on 15 July: worked by hand from declination 21.4, hour angle 33.6
+LOW_SUN = np.array([0.362, -0.004, 0.932])  # 12:20 on 15 January, by hand: declination -21.1, hour angle 0.3
 
 f = np.load(ROOT / "build" / "ground.npz")
 H, Q, S, x, z = (f[k] for k in "HQSxz")
@@ -52,6 +53,7 @@ inside = shapely.union_all([h["geometry"] for h in fetch.layer("buildings")]).bu
 b = p[(p[:, 3] == 1) & shapely.contains_xy(inside, p[:, 0], p[:, 1])]  # this LiDAR has no class for buildings
 b = b[b[:, 2] > H[((b[:, 1] - z[0]) / 0.05).round().astype(int).clip(0, len(z) - 1), ((b[:, 0] - x[0]) / 0.05).round().astype(int).clip(0, len(x) - 1)] + 2]
 np.maximum.at(roof, (cell(b, 1), cell(b, 0)), b[:, 2])
+b_points = b
 big = lambda a: np.kron(a, np.ones((10, 10)))
 bare = big(maximum_filter(top, 3)) < H + 1  # nothing over it
 trees = [t for t in json.loads((ROOT / "web/data/meta.json").read_text())["trees"]]
@@ -59,23 +61,29 @@ for t in trees:  # drawn crowns may be wider than LiDAR saw
     bare[np.hypot(x[None] - t["x"], z[:, None] - t["z"]) < t["crown_m"] / 2 + 1] = False
 
 # Spots of one kind, and which way they are lit
-flat, tall = SUN[1:] / np.hypot(*SUN[1:]), SUN[0] / np.hypot(*SUN[1:])
-shade, clear = np.zeros(H.shape, bool), np.ones(H.shape, bool)
+solid, any_top = minimum_filter(maximum_filter(roof, 3), 5), maximum_filter(top, 5)  # surely roof; perhaps something
 I, J = np.nonzero(bare & np.isin(S, [ground.ROAD, ground.VERGE, ground.YARD]))
 pick = r.choice(len(I), 40000, replace=False)
 I, J = I[pick], J[pick]
-dark, lit = np.zeros(len(I), bool), np.ones(len(I), bool)
-solid, any_top = minimum_filter(maximum_filter(roof, 3), 5), maximum_filter(top, 5)  # surely roof; perhaps something
-for d in np.arange(0.5, 70, 0.5):
-    a, c = ((v + d * w - v0) / 0.5 for v, w, v0 in ((z[I], flat[1], frame.BLOCK[1]), (x[J], flat[0], frame.BLOCK[0])))
-    ok = (a >= 0) & (a < 320) & (c >= 0) & (c < 320)
-    a, c, h = a.clip(0, 319).astype(int), c.clip(0, 319).astype(int), H[I, J] + d * tall
-    dark |= ok & (solid[a, c] > h + 1.5)
-    if d > 2.5:  # nearer, the ground itself is among the points
-        lit &= ~ok | (any_top[a, c] < h - 1)
-shade[I[dark], J[dark]] = True
-sunny = np.zeros(H.shape, bool)
-sunny[I[lit & ~dark], J[lit & ~dark]] = True
+
+
+def lighting(sun, reach):
+    """(sunny, shaded) cells among the picked ones, for a sun in this direction."""
+    flat, tall = sun[1:] / np.hypot(*sun[1:]), sun[0] / np.hypot(*sun[1:])
+    dark, lit = np.zeros(len(I), bool), np.ones(len(I), bool)
+    for d in np.arange(0.5, reach, 0.5):
+        a, c = ((v + d * w - v0) / 0.5 for v, w, v0 in ((z[I], flat[1], frame.BLOCK[1]), (x[J], flat[0], frame.BLOCK[0])))
+        ok = (a >= 0) & (a < 320) & (c >= 0) & (c < 320)
+        a, c, h = a.clip(0, 319).astype(int), c.clip(0, 319).astype(int), H[I, J] + d * tall
+        dark |= ok & (solid[a, c] > h + 1.5)
+        if d > 2.5:  # nearer, the ground itself is among the points
+            lit &= ~ok | (any_top[a, c] < h - 1)
+    sunny, shade = np.zeros(H.shape, bool), np.zeros(H.shape, bool)
+    shade[I[dark], J[dark]] = sunny[I[lit & ~dark], J[lit & ~dark]] = True
+    return sunny, shade
+
+
+sunny, shade = lighting(SUN, 70)
 lawn = deep(np.isin(S, [ground.VERGE, ground.YARD]) & (Q != ground.ESTIMATED), 0.6)
 out["road"], out["green"], out["shaded"] = some(sunny & deep(S == ground.ROAD, 1), 60), some(sunny & lawn, 60), some(shade & lawn, 60)
 
@@ -138,4 +146,58 @@ for q in fetch.layer("ramps"):
 low_ground = SimpleNamespace(H=H, S=S, x=x, z=z)
 houses = things.buildings(fetch.layer("buildings"), fetch.lidar(), low_ground)
 out["yards"] = some(deep(~things.blocked(low_ground, houses, []) & (S == ground.BUILDING), 0.2), 400)
+
+# Winter, normal case: how deep the snow lies at places known without the model, and which fronts are bare
+plan = seasons.lay(low_ground := SimpleNamespace(**vars(low_ground), ramps=[SimpleNamespace(id=k["id"], point=k["point"], out=k["out"], run=k["run"]) for k in placed]), houses,
+                   [SimpleNamespace(**t) for t in trees])
+season = seasons.make(low_ground, houses, [], "winter", plan=plan)
+gone = {b.id for b in houses if b.id in season.fronts}
+from_curb = distance_transform_edt(S != ground.CURB) * ground.CELL
+from_road_edge = distance_transform_edt(S == ground.ROAD) * ground.CELL
+quiet = np.hypot(*np.gradient(H.astype(float), ground.CELL)) < 0.3
+rough = distance_transform_edt(quiet) * ground.CELL  # away from steps, where snow is not even
+for t in trees:
+    if t["evergreen"]:
+        rough[np.hypot(x[None] - t["x"], z[:, None] - t["z"]) < t["crown_m"] / 2 + 1] = 0
+even = bare & (rough > 0.8)
+walk = deep(S == ground.SIDEWALK, 0.25) & even
+i, j = np.nonzero(walk)
+pick = r.choice(len(i), 4000, replace=False)
+i, j = i[pick], j[pick]
+away = np.array([shapely.distance(shapely.points(x[j], z[i]), b.outline) for b in houses])
+near = away.argmin(0)
+sure = np.sort(away, 0)[1] - away.min(0) > 1  # clearly this building's
+swept = np.array([b.id in gone for b in houses])[near]
+clean, left = np.zeros(H.shape, bool), np.zeros(H.shape, bool)
+clean[i[sure & swept], j[sure & swept]] = left[i[sure & ~swept], j[sure & ~swept]] = True
+out["swept"], out["unswept"] = some(clean, 80), some(left, 80)
+out["snow"] = [dict(at=q, depth=0.05) for q in some(even & lawn, 60)] + [dict(at=q, depth=0.05) for q in out["unswept"][:30]] \
+    + [dict(at=q, depth=0.0) for q in out["swept"][:30]] + [dict(at=q, depth=0.01) for q in some(even & (from_road_edge > seasons.PARKED + 0.3), 30)] \
+    + [dict(at=q, depth=0.05) for q in some(even & (S == ground.ROAD) & (from_road_edge < seasons.PARKED - 0.3) & (from_curb > 0.8), 30)]
+sunny, shade = lighting(LOW_SUN, 160)
+fresh = lawn & (rough > 0.5)
+out["bright"], out["dim"] = some(sunny & fresh, 60), some(shade & fresh, 60)
+patch = deep(season.ice & season.cleared, 0.1)
+out["ice"], out["no_ice"] = some(patch & bare, 60), some(deep(season.cleared & ~season.ice, 0.3) & bare, 80)
+walkable = bare & (S == ground.SIDEWALK) & deep(S == ground.SIDEWALK, 0.2) & ~season.ice
+steep = plan.slope * seasons.SLOPE_STEP
+out["climbs"] = some(walkable & deep(steep <= season.grip - season.drag, 0.2), 60)
+out["slips"] = some(walkable & deep(steep > season.grip - season.drag, 0.2), 60)
+# Flat roofs in the January sun, from the laser: points around a spot that differ by under 20 cm, nothing higher towards the sun
+out["roofs"] = []
+
+
+def clear_to_sun(q):
+    d = np.arange(0.5, 160, 0.5)
+    a, c = ((q[k] + d * LOW_SUN[m] / np.hypot(*LOW_SUN[1:]) - frame.BLOCK[k]) / 0.5 for k, m in ((1, 2), (0, 1)))
+    ok = (a >= 0) & (a < 320) & (c >= 0) & (c < 320)
+    return (any_top[a[ok].astype(int), c[ok].astype(int)] < q[2] + 0.3 + d[ok] * LOW_SUN[0] / np.hypot(*LOW_SUN[1:])).all()
+
+
+for q in b_points[r.choice(len(b_points), 3000, replace=False)]:
+    around = b_points[np.hypot(b_points[:, 0] - q[0], b_points[:, 1] - q[1]) < 2]
+    if len(around) > 12 and np.ptp(around[:, 2]) < 0.2 and len(out["roofs"]) < 60 and clear_to_sun(q):
+        out["roofs"].append([float(q[0]), float(q[1]), float(q[2]) - low])
+out["within"] = {c: seasons.make(low_ground, houses, [], "winter", c, plan=plan).within for c in seasons.CASES}
+out["mixed"] = {str(v): seasons.make(low_ground, houses, [], "winter", plan=plan, cleared=v).within for v in (0, 0.17, 0.62, 1)}
 print(json.dumps(out))

@@ -5,7 +5,7 @@ import pickle
 import numpy as np
 import pytest
 
-from seattle import fetch, ground, things
+from seattle import fetch, ground, seasons, things
 
 
 def pytest_configure(config):
@@ -49,6 +49,15 @@ def real(g, tmp_path_factory):
             if isinstance(a, np.ndarray):
                 a.flags.writeable = False
     return houses, plants, p
+
+
+@pytest.fixture(scope="session")
+def winter(g, real, tmp_path_factory):
+    """The snow plan of the block, and the season in each case."""
+    def do():
+        plan = seasons.lay(g, *real[:2])
+        return plan, {c: seasons.make(g, *real[:2], "winter", c, plan=plan) for c in seasons.CASES}
+    return once(tmp_path_factory, "winter", do)
 
 
 def pytest_collection_modifyitems(items):
