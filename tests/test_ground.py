@@ -227,8 +227,102 @@ def test_buildings_win_over_sidewalks(g):
     assert not shapely.contains_xy(walls, g.x[j], g.z[i]).any()
 
 
+def crossing(ramps=((14, 1), (26, -1)), width=1.2, gap=()):
+    """A street from north to south, 12 m wide, a sidewalk on each side, ramps at (x of the curb, way out)."""
+    x = z = (np.arange(800) + 0.5) * ground.CELL
+    X, Z = np.meshgrid(x, z)
+    S = np.full((800, 800), YARD, np.uint8)
+    S[(X > 14) & (X < 26)] = ROAD
+    S[((X > 13.85) & (X <= 14)) | ((X >= 26) & (X < 26.15))] = CURB
+    S[((X > 12) & (X <= 13.85)) | ((X >= 26.15) & (X < 28))] = SIDEWALK
+    made = []
+    for k, (cx, way) in enumerate(ramps):
+        t = (X - cx) * -way
+        S[(t >= 0) & (t < 1) & (np.abs(Z - 20) < width / 2)] = RAMP
+        made.append(ground.Ramp(f"R{k}", (cx, 20.0), (-way, 0.0), width, 0.15, 1.0, 0.08, ""))
+    for a, b in gap:  # a break in the west sidewalk
+        S[(X < 14) & (Z > a) & (Z < b)] = YARD
+    line = shapely.LineString([(20, 0), (20, 40)])
+    return ground.Ground(np.zeros(S.shape), S, S < 9, x, z, [], [], made, {1: line}, {})
+
+
+def test_network_crosses_between_two_ramps():
+    n = ground.network(crossing())
+    assert len(n.parts) == 1 and n.crossings == [("R0", "R1")]
+    assert n.parts[0].area == pytest.approx(2 * 1.85 * 40, rel=0.03) and set(n.parts[0].ramps) == {"R0", "R1"}
+
+
+def test_network_crosses_from_a_ramp_that_faces_along_the_street():
+    g = crossing()
+    g.S[480:, :] = ROAD  # the crossing street, south of z = 24
+    g.S[477:480, :280] = CURB
+    g.S[380:420, 270:280] = SIDEWALK  # no west ramp that faces the street
+    g.S[380:420, 277:280] = CURB
+    south = [ground.Ramp(k, (cx, 24.0), (0.0, -1.0), 1.2, 0.15, 1.0, 0.08, "") for k, cx in (("W", 13.0), ("E", 27.0))]
+    for r in south:
+        rows = (g.z > 23) & (g.z < 24)
+        g.S[np.ix_(rows, np.abs(g.x - r.point[0]) < 0.6)] = RAMP
+    g.ramps[:] = south
+    assert ground.network(g).crossings == [("W", "E")]
+
+
+def test_network_does_not_cross_without_a_ramp():
+    n = ground.network(crossing(ramps=((14, 1),)))
+    assert len(n.parts) == 2 and not n.crossings
+    assert "no ramp" in [p for p in n.parts if not p.ramps][0].why
+
+
+def test_network_needs_the_width_of_the_robot():
+    g = crossing(gap=((10, 11),))
+    assert len(ground.network(g).parts) == 2
+    g = crossing()
+    g.S[(g.z > 10) & (g.z < 11)] = np.where((g.x > 12.6) & (g.x < 14), YARD, g.S[205])  # 0.6 m is left
+    assert len(ground.network(g).parts) == 2
+    g = crossing()
+    g.S[(g.z > 10) & (g.z < 11)] = np.where((g.x > 12.8) & (g.x < 14), YARD, g.S[205])  # 0.8 m is left
+    assert len(ground.network(g).parts) == 1
+
+
+def test_network_does_not_cross_closed_road_or_obstacles():
+    g = crossing()
+    g.S[380:420, 390:400] = YARD
+    assert not ground.network(g).crossings
+    g = crossing()
+    closed = np.zeros(g.S.shape, bool)
+    closed[380:420, 390:400] = True
+    assert len(ground.network(g, closed=closed).parts) == 2
+
+
+@pytest.mark.network
+def test_every_ramp_touches_its_sidewalk(g):
+    n = ground.network(g)
+    on = {i for p in n.parts for i in p.ramps}
+    assert on == {r.id for r in g.ramps}
+    for p in n.parts:  # a ramp alone is not a part of a sidewalk
+        assert not p.ramps or p.area > 5, p
+
+
+@pytest.mark.network
+def test_network_is_in_the_manifest(g):
+    n, told = ground.network(g), g.manifest["network"]
+    assert told["parts"] == len(n.parts) and told["largest_m2"] == pytest.approx(n.parts[0].area, abs=0.1)
+    assert len(told["unreachable"]) == len(n.parts) - 1 and all(u["why"] for u in told["unreachable"])
+    for a, b in n.crossings:
+        ends = {r.id: np.array(r.point) for r in g.ramps}
+        assert 5 < np.linalg.norm(ends[a] - ends[b]) < 32
+
+
+@pytest.mark.network
+def test_landings_are_listed_and_short(g):
+    landings = {r["id"]: r["landing_m"] for r in g.manifest["ramps"]["placed"]}
+    assert landings["CBR-1262"] > 0 and landings["CBR-18911"] > 0
+    assert max(landings.values()) <= ground.RAMP_REACH
+
+
 @pytest.mark.network
 def test_manifest(g):
+    unit = g.manifest["elevation"]["error_unit"]
+    assert "capped" in unit and "modelled" in unit
     for kind in ("elevation", "curb_height", "sidewalk", "ramps"):
         assert {"source", "measured", "estimated", "error"} <= set(g.manifest[kind])
     assert g.manifest["curb_height"]["measured"] + g.manifest["curb_height"]["estimated"] == 28

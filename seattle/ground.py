@@ -11,7 +11,7 @@ from typing import NamedTuple
 import numpy as np
 import shapely
 from scipy.interpolate import LinearNDInterpolator, RegularGridInterpolator
-from scipy.ndimage import distance_transform_edt, uniform_filter
+from scipy.ndimage import distance_transform_edt, label, uniform_filter
 from scipy.spatial import cKDTree
 
 from seattle import curbs, fetch, frame
@@ -32,6 +32,10 @@ RAMP_REACH = 3.0
 RAMP_TOO_STEEP = 0.30  # the city's 8.3% on top of the steepest street here, 22%
 TOO_STEEP = 0.40  # pavement over half a metre; Seattle's steepest streets are about 26%
 DISAGREE = 0.15  # metres between the surface and the raw points near it
+ROBOT = 0.67  # metres, width of the robot
+ROLL_OFF = 0.6  # metres from the curb where a crossing starts and ends
+CROSSING_LONGEST = 30.0
+CROSSING_ANGLE = 60  # degrees, least angle between a crossing and the street
 BUILD = Path(__file__).resolve().parent.parent / "build"
 
 
@@ -58,6 +62,21 @@ class Ramp(NamedTuple):
     run: float
     slope: float  # as built, rise over run
     note: str
+    landing: float = 0.0  # metres of pavement drawn through the verge, from the ramp to its sidewalk
+
+
+class Part(NamedTuple):
+    area: float  # m2 of sidewalk and ramp the robot can cover
+    at: tuple  # a point in it
+    ramps: list
+    cells: np.ndarray  # row, column of every such cell
+    why: str  # what cuts it off from the largest part
+
+
+class Network(NamedTuple):
+    parts: list  # largest first
+    crossings: list  # pairs of ramp ids, or "corner x z" where a curb is climbed
+    too_narrow: float  # m2 of sidewalk and ramp the robot cannot cover
 
 
 @dataclass
@@ -142,7 +161,7 @@ def _place_ramps(city, road, walks, found):
         if not why and foot.distance(p) > RAMP_REACH:
             why = f"{foot.distance(p):.1f} m from the nearest curb"
         if why:
-            listed.append(dict(id=a["UNITID"], why=why))
+            listed.append(dict(id=a["UNITID"], why=why, x=round(p.x, 1), z=round(p.y, 1)))
             continue
         s = road.boundary.project(foot)
         q, r = (np.array(road.boundary.interpolate(s + e).coords[0]) for e in (-0.1, 0.1))
@@ -204,6 +223,24 @@ def _fit_ramp(r, road_level, plain, surface):
     return r._replace(run=float(runs[i]), slope=float(slopes[i]), note=note), ""
 
 
+def _landing(S, x, z, r):
+    """Cells from the ramp's top to where a robot fits on the sidewalk, and the distance; verge only."""
+    out, reach = np.array(r.out), RAMP_REACH + r.width
+    end = np.array(r.point) + r.run * out
+    i, j = (slice(max(int((e - v[0] - reach) / CELL), 0), max(int((e - v[0] + reach) / CELL), 0)) for v, e in ((z, end[1]), (x, end[0])))
+    X, Z = np.meshgrid(x[j], z[i])
+    walk = S[i, j] == SIDEWALK
+    fits = distance_transform_edt(np.pad(walk, 1))[1:-1, 1:-1] * CELL >= ROBOT / 2
+    far = np.where(fits, np.hypot(X - end[0], Z - end[1]), np.inf)
+    if not far.size or far.min() > RAMP_REACH:
+        return None, 0.0
+    goal = np.array([X.flat[far.argmin()], Z.flat[far.argmin()]])
+    path = shapely.LineString([end, goal]).buffer(r.width / 2)
+    new = _cells(path, X, Z) & (S[i, j] == VERGE)
+    row, column = np.nonzero(new)
+    return (row + i.start, column + j.start), float(far.min()) if len(row) else 0.0
+
+
 def _cells(shape, X, Z):
     shapely.prepare(shape)
     return shapely.contains_xy(shape, X, Z)
@@ -238,6 +275,130 @@ def _slopes(H, x, z, streets, points):
             "the whole street and does not say how it was found.")
         rows.append(row)
     return rows
+
+
+def _corners(g):
+    """Where a robot without a ramp would step off: each sidewalk carried on in its own direction to the road."""
+    found = []
+    for k, a in enumerate(g.walks):
+        for b in g.walks[k + 1:]:
+            square = a.shape.intersection(b.shape)
+            if a.street_id == b.street_id or square.is_empty:
+                continue
+            middle = np.array(square.centroid.coords[0])
+            for w in (a, b):
+                line = g.streets[w.street_id]
+                s = line.project(shapely.Point(middle))
+                p, q = (np.array(line.interpolate(v).coords[0]) for v in (max(s - 1, 0), min(s + 1, line.length)))
+                for way in ((q - p) / np.linalg.norm(q - p), (p - q) / np.linalg.norm(q - p)):
+                    steps = middle + np.arange(0, 8, CELL)[:, None] * way
+                    kind = _look(g, steps)
+                    if (kind == ROAD).any() and np.isin(kind[: (kind == ROAD).argmax()], [SIDEWALK, CURB, RAMP]).all():
+                        foot = steps[(kind == ROAD).argmax()]
+                        found.append((f"corner {foot[0]:.1f} {foot[1]:.1f}", foot + ROLL_OFF * way, middle,
+                                      float(_curb_height(g.curbs, foot[None])[0])))
+    return found
+
+
+def _look(g, xy, grid=None):
+    """Surface (or another grid) at points, -1 outside."""
+    grid = g.S if grid is None else grid
+    j, i = (np.floor((xy[:, k] - v[0]) / CELL + 0.5).astype(int) for k, v in ((0, g.x), (1, g.z)))
+    ok = (i >= 0) & (i < len(g.z)) & (j >= 0) & (j < len(g.x))
+    return np.where(ok, grid[i.clip(0, len(g.z) - 1), j.clip(0, len(g.x) - 1)].astype(int), -1)
+
+
+def network(g, climb=0.0, closed=None):
+    """Connected parts of sidewalk and ramp that a robot ROBOT wide can use, joined by road crossings.
+
+    A robot rolls straight off a ramp until it is ROLL_OFF into the road, then crosses one street in a
+    straight line to the same place before another ramp; with `climb` also from corners whose
+    curb is no higher than that. `closed` marks cells taken by trees or other things. Width only:
+    slope, cross slope and traffic are not looked at.
+    """
+    closed = np.zeros(g.S.shape, bool) if closed is None else closed
+    pavement = np.isin(g.S, [SIDEWALK, RAMP])
+    room = distance_transform_edt(pavement & ~closed) * CELL - CELL / 2
+    islands, n = label(room >= ROBOT / 2, np.ones((3, 3)))
+    if not n:
+        return Network([], [], float(pavement.sum() * CELL**2))
+    centres = np.argwhere(islands)
+    tree = cKDTree(np.column_stack([g.x[centres[:, 1]], g.z[centres[:, 0]]]))
+
+    def island(xy, reach):
+        far, k = tree.query(xy, distance_upper_bound=reach)
+        return int(islands[tuple(centres[k])]) if np.isfinite(far) else 0
+
+    ends = [(r.id, np.array(r.point) - ROLL_OFF * np.array(r.out), island(np.array(r.point) + r.run / 2 * np.array(r.out), ROBOT)) for r in g.ramps]
+    ramp_of = {name: k for name, _, k in ends}
+    if climb:
+        ends += [(name, foot, island(inner, 1.0)) for name, foot, inner, h in _corners(g) if h <= climb]
+
+    links, crossings = list(range(n + 1)), []
+
+    def root(k):
+        while links[k] != k:
+            k = links[k]
+        return k
+
+    for k, (a, p, on_a) in enumerate(ends):
+        for b, q, on_b in ends[k + 1:]:
+            length = np.linalg.norm(q - p)
+            if not on_a or not on_b or not 5 < length <= CROSSING_LONGEST:
+                continue
+            way = (q - p) / length
+            over = [c for c in g.streets.values() if c.intersects(shapely.LineString([p, q]))]
+            if len(over) != 1:
+                continue
+            s = over[0].project(over[0].intersection(shapely.LineString([p, q])).centroid)
+            u, v = (np.array(over[0].interpolate(e).coords[0]) for e in (max(s - 1, 0), min(s + 1, over[0].length)))
+            if abs(way @ (v - u)) / np.linalg.norm(v - u) > np.cos(np.radians(CROSSING_ANGLE)):
+                continue
+            t, w = np.meshgrid(np.arange(-ROBOT / 2, length + ROBOT / 2, CELL), np.arange(-ROBOT / 2, ROBOT / 2 + 0.01, CELL))
+            spots = p + t.reshape(-1, 1) * way + w.reshape(-1, 1) * np.array([-way[1], way[0]])
+            if (_look(g, spots) == ROAD).all() and not (_look(g, spots, closed) == 1).any():
+                crossings.append((a, b))
+                links[root(on_a)] = root(on_b)
+
+    # A cell belongs to the part of the nearest place the robot's centre can be, if the robot reaches it.
+    far, nearest = distance_transform_edt(islands == 0, return_indices=True)
+    covered = pavement & ~closed & (far * CELL <= ROBOT / 2 + CELL)
+    whole = np.array([root(k) for k in range(n + 1)])[islands[tuple(nearest)]]
+    whole[~covered] = 0
+    joined = {i for pair in crossings for i in pair}
+    parts = []
+    for k in np.unique(whole[covered]):
+        cells = np.argwhere(whole == k)
+        middle = cells[np.abs(cells - cells.mean(0)).sum(1).argmin()]
+        on = [name for name, i in ramp_of.items() if i and root(i) == k]
+        parts.append(Part(len(cells) * CELL**2, (float(g.x[middle[1]]), float(g.z[middle[0]])), on, cells, ""))
+    parts.sort(key=lambda p: -p.area)
+    parts = parts[:1] + [p._replace(why=_cut_off(g, p, joined)) for p in parts[1:]]
+    return Network(parts, crossings, float((pavement & ~covered).sum() * CELL**2))
+
+
+def _cut_off(g, part, joined):
+    xy = np.column_stack([g.x[part.cells[:, 1]], g.z[part.cells[:, 0]]])[::20]
+    why = []
+    if not part.ramps:
+        near = [r["id"] for r in g.manifest.get("ramps", {}).get("not_placed", ())
+                if np.linalg.norm(xy - (r["x"], r["z"]), axis=1).min() < 5]
+        why.append("no ramp on it" + (f" (city points not placed near it: {', '.join(near)})" if near else ""))
+    else:
+        alone = [i for i in part.ramps if i not in joined]
+        if len(alone) < len(part.ramps):
+            why.append("its crossings do not lead to the largest part")
+        if alone:
+            why.append(f"no ramp straight across a street from {', '.join(alone)} inside the block")
+    # Planned sidewalk that is no sidewalk on the grid, right beside this part.
+    if g.walks:
+        around = np.unique((xy[:, None] + 0.5 * np.array([[1, 0], [-1, 0], [0, 1], [0, -1]])).reshape(-1, 2).round(1), axis=0)
+        around = around[shapely.contains_xy(shapely.union_all([w.shape for w in g.walks]), around)]
+        kinds = _look(g, around)
+        for code, what in ((YARD, "sidewalk beside it was refused: too steep or off the raw points"), (BUILDING, "a building stands on the sidewalk")):
+            if (kinds == code).any():
+                why.append(what)
+    return "; ".join(why)
 
 
 def build():
@@ -315,7 +476,7 @@ def build():
     for candidate in ramps:
         r, why = _fit_ramp(candidate, road_level, plain, surface)
         if r is None:
-            listed.append(dict(id=candidate.id, why=why))
+            listed.append(dict(id=candidate.id, why=why, x=round(candidate.point[0], 1), z=round(candidate.point[1], 1)))
             continue
         kept.append(r)
         out, foot = np.array(r.out), np.array(r.point)
@@ -329,7 +490,12 @@ def build():
         low, high = (read((at + (goal - t[core][:, None]) * out)[:, ::-1]) for read, goal in ((road_level, 0), (plain, r.run)))
         H[core] = low + (high - low) * T / r.run
         S[core] = RAMP
-    ramps = kept
+    ramps = []
+    for r in kept:  # the city's ramps lead to its sidewalks; a strip of verge between them is our drawing
+        cells, length = _landing(S, x, z, r)
+        if length:
+            S[cells] = SIDEWALK
+        ramps.append(r._replace(landing=length))
     H = H.astype(np.float32)
 
     guessed = shapely.union_all([c.line for c in found if c.source == "estimated"])
@@ -353,7 +519,10 @@ def build():
         "elevation": dict(source="USGS 3DEP LiDAR, King County 2021", unit="cells of 0.05 m", measured=int(M.sum()),
                           estimated=int((~M).sum()),
                           error=errors, error_unit="metres between raw ground points and measured cells, over 0.5 m "
-                          "from curbs; the surface was made from these same points"),
+                          "from curbs; the surface was made from these same points. The worst error is capped: cells that "
+                          f"miss two points by over {DISAGREE} m are refused, and those that miss one are not called "
+                          f"measured. Cells within {curbs.MIXED} m of a curb are modelled from the curb height and the "
+                          "ground beside it, not measured, and no error here covers them"),
         "surface": dict(source="curbs from LiDAR, attributes from City of Seattle",
                         cells={k: dict(all=int((S == i).sum()), elevation_measured=int((M & (S == i)).sum()))
                                for i, k in enumerate(names)}),
@@ -365,7 +534,7 @@ def build():
         "ramps": dict(source="City of Seattle points and widths; fitted to the ground, 8.3% where possible", measured=0,
                       estimated=len(ramps), error="unknown", not_placed=listed,
                       placed=[dict(id=r.id, slope=round(r.slope, 3), run=round(r.run, 2), width=round(r.width, 2),
-                                   note=r.note) for r in ramps]),
+                                   landing_m=round(r.landing, 2), note=r.note) for r in ramps]),
         "refused_pavement": dict(
             source=f"planned pavement steeper than {TOO_STEEP:.0%} or over {DISAGREE} m from two raw points; now YARD",
             area_m2={k: round(float((refused & (planned == c)).sum()) * CELL**2, 1)
@@ -373,7 +542,17 @@ def build():
         "corners": dict(source=f"assumed radius {CORNER_RADIUS} m"),
         "street_slope": dict(source="this ground, against LiDAR points and the city field (a check, not truth)", segments=slopes),
     }
-    return Ground(H, S, M, x, z, found, walks, ramps, lines, manifest)
+    g = Ground(H, S, M, x, z, found, walks, ramps, lines, manifest)
+    n, stepping = network(g), network(g, climb=0.10)
+    manifest["network"] = dict(
+        source=f"sidewalk, ramps and straight crossings between ramps, for a robot {ROBOT} m wide; slopes and trees not looked at",
+        parts=len(n.parts), largest_m2=round(n.parts[0].area, 1), all_m2=round(sum(p.area for p in n.parts), 1),
+        too_narrow_m2=round(n.too_narrow, 1), crossings=n.crossings,
+        unreachable=[dict(area_m2=round(p.area, 1), x=round(p.at[0], 1), z=round(p.at[1], 1), ramps=p.ramps, why=p.why)
+                     for p in n.parts[1:]],
+        if_it_climbs_0_10_m=dict(parts=len(stepping.parts), largest_m2=round(stepping.parts[0].area, 1),
+                                 crossings=len(stepping.crossings)))
+    return g
 
 
 def save(g, folder=BUILD):

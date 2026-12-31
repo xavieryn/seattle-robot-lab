@@ -242,5 +242,29 @@ def test_only_ground_points_count(real):
     assert found == curbs.find(streets, points[points[:, 3] == 2])
 
 
+def test_stability_of_a_clear_and_of_a_missing_curb(tmp_path):
+    streets, cache = [street()], tmp_path / "stability.json"
+    clear = curbs.stability(streets, block(height=0.15), cache, workers=1)
+    share, low, high = clear[7, 1]
+    assert share == 1 and 0.12 < low < high < 0.18
+    none = curbs.stability(streets, block(height=0), cache, workers=1)
+    assert none[7, 1][0] < 0.5
+
+
+def test_stability_is_repeatable_and_cached(tmp_path, monkeypatch):
+    streets, p, cache = [street()], block(), tmp_path / "stability.json"
+    first = curbs.stability(streets, p, cache, workers=1)
+    assert curbs.stability(streets, p, tmp_path / "other.json", workers=1) == first
+    monkeypatch.setattr(curbs, "_resample", None)  # not called again
+    assert curbs.stability(streets, p, cache, workers=1) == first
+
+
+def test_stability_leaves_labels_alone(tmp_path):
+    p = block()
+    before = curbs.find([street()], p)
+    curbs.stability([street()], p, tmp_path / "s.json", workers=1)
+    assert curbs.find([street()], p) == before
+
+
 def test_no_points_measures_nothing():
     assert {c.source for c in curbs.find([street()], np.zeros((0, 5)))} == {"estimated"}

@@ -1,5 +1,9 @@
 """Curb position and height for each side of each street segment, from LiDAR ground points."""
 import csv
+import hashlib
+import json
+import os
+from concurrent.futures import ProcessPoolExecutor
 from dataclasses import dataclass, replace
 from pathlib import Path
 
@@ -20,6 +24,7 @@ LIMITS = 0.03, 0.30
 PIECE = 3  # metres along the street; a piece counts as seen with 3 points on each side of the edge
 MIN_COVERAGE = 0.5
 MAX_ERROR = 0.05  # the project's curb height target; a fit this far above the raw points is not usable
+RUNS, KEEP = 12, 0.9  # stability: random subsamples per side, share of points kept
 BLURS = 0.05, 0.13, 0.2, 0.3, 0.4, 0.5  # metres, sigma of the step's smear; 0.13 is the laser spot
 
 
@@ -205,24 +210,32 @@ def _curb_line(line, offset, others):
     return max(parts, key=lambda p: p.length) if len(parts) and parts[0].length else moved
 
 
-def find(streets, points):
-    """Both curbs of every street. A usable fit with weak evidence keeps its own height, marked estimated;
-    without a usable fit the height is the median of the measured curbs."""
+def _near(streets, points):
+    """Half the city width of every street, and the ground points around it."""
     ground = points[points[:, 3] == 2]
     widths = [f["attributes"]["SURFACEWIDTH"] or 0 for f in streets]
     known = [w for w in widths if w > 0]
     unknown = np.median(known) if known else 25  # 25 ft is Seattle's usual street here
     half = [(w or unknown) * FOOT / 2 for w in widths]
+    near = []
+    for f in streets:
+        x0, z0, x1, z1 = f["geometry"].buffer(20).bounds
+        x, z = ground[:, 0], ground[:, 1]
+        near.append(ground[(x > x0) & (x < x1) & (z > z0) & (z < z1)])
+    return half, near
+
+
+def find(streets, points):
+    """Both curbs of every street. A usable fit with weak evidence keeps its own height, marked estimated;
+    without a usable fit the height is the median of the measured curbs."""
+    half, near = _near(streets, points)
     found = []
     for i, f in enumerate(streets):
         line = f["geometry"]
         others = shapely.union_all([g["geometry"].buffer(h, cap_style="flat")
                                     for j, (g, h) in enumerate(zip(streets, half)) if j != i])
-        x0, z0, x1, z1 = line.buffer(20).bounds
-        x, z = ground[:, 0], ground[:, 1]
-        near = ground[(x > x0) & (x < x1) & (z > z0) & (z < z1)]
         for side in (-1, 1):
-            m = _measure(line, half[i], side, near)
+            m = _measure(line, half[i], side, near[i])
             seen = m["e"] is not None and m["coverage"] >= MIN_COVERAGE
             place = _curb_line(line, side * (m["e"] if seen else half[i]), others)
             found.append(Curb(f["attributes"]["COMPKEY"], side, place, m["height"],
@@ -232,18 +245,59 @@ def find(streets, points):
     return [replace(c, height=usual) if c.height is None else c for c in found]
 
 
+def _resample(line, middle, side, points, run):
+    """One fit on a random KEEP share of the points: called measured?, height or None."""
+    keep = np.random.default_rng(run).random(len(points)) < KEEP
+    m = _measure(line, middle, side, points[keep])
+    return not m["why"], m["height"]
+
+
+def stability(streets, points, cache, workers=None):
+    """{(street, side): (share of runs called measured, lowest height, highest height)} over RUNS random
+    subsamples; heights are None if no run had a usable fit. For the record only: it changes no label."""
+    half, near = _near(streets, points)
+    key = hashlib.sha256(Path(__file__).read_bytes())
+    for f, h, p in zip(streets, half, near):
+        key.update(repr((f["attributes"]["COMPKEY"], f["geometry"].wkt, h)).encode() + p.tobytes())
+    key = key.hexdigest()
+    if cache.exists():
+        old = json.loads(cache.read_text())
+        if old["key"] == key:
+            return {(k, side): tuple(v) for k, side, *v in old["rows"]}
+    jobs = [(f["geometry"], h, side, p, run) for f, h, p in zip(streets, half, near) for side in (-1, 1) for run in range(RUNS)]
+    if workers == 1:
+        runs = [_resample(*j) for j in jobs]
+    else:
+        with ProcessPoolExecutor(workers or os.cpu_count()) as pool:
+            runs = list(pool.map(_resample, *zip(*jobs)))
+    rows = []
+    for k, (f, side) in enumerate((f, side) for f in streets for side in (-1, 1)):
+        mine = runs[k * RUNS:(k + 1) * RUNS]
+        heights = [float(h) for _, h in mine if h is not None]
+        rows.append([f["attributes"]["COMPKEY"], side, sum(ok for ok, _ in mine) / RUNS,
+                     min(heights, default=None), max(heights, default=None)])
+    cache.parent.mkdir(exist_ok=True)
+    cache.write_text(json.dumps(dict(key=key, rows=rows)))
+    return {(k, side): tuple(v) for k, side, *v in rows}
+
+
 def main():
     streets = fetch.layer("streets")
     names = {f["attributes"]["COMPKEY"]: f["attributes"]["UNITDESC"] for f in streets}
-    found = find(streets, fetch.lidar())
+    points = fetch.lidar()
+    found = find(streets, points)
     out = Path(__file__).resolve().parent.parent / "build" / "curbs.csv"
     out.parent.mkdir(exist_ok=True)
+    again = stability(streets, points, out.with_name("curb_stability.json"))
     with out.open("w", newline="") as f:
         w = csv.writer(f)
-        w.writerow(["street_id", "street", "side", "height_m", "source", "half_gap_m", "coverage", "why", "line_wkt"])
+        w.writerow(["street_id", "street", "side", "height_m", "source", "half_gap_m", "coverage", "why",
+                    "runs_measured", "lowest_m", "highest_m", "line_wkt"])
         for c in found:
+            share, low, high = again[c.street_id, c.side]
             w.writerow([c.street_id, names[c.street_id], c.side, f"{c.height:.3f}", c.source,
-                        "" if c.half_gap is None else f"{c.half_gap:.3f}", f"{c.coverage:.2f}", c.why, c.line.wkt])
+                        "" if c.half_gap is None else f"{c.half_gap:.3f}", f"{c.coverage:.2f}", c.why,
+                        f"{share:.2f}", *("" if h is None else f"{h:.3f}" for h in (low, high)), c.line.wkt])
     measured = [c for c in found if c.source == "measured"]
     steady = [c for c in measured if c.half_gap is not None and c.half_gap <= 0.05]
     print(f"measured {len(measured)} of {len(found)}; halves agree within 0.05 m: {len(steady)} of {len(measured)}; "
