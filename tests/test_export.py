@@ -1,3 +1,4 @@
+import dataclasses
 import datetime
 import gzip
 import json
@@ -162,7 +163,7 @@ def test_download_size(written):
 @pytest.mark.network
 def test_network_file_is_usable_at(g, written):
     meta = json.loads((written / "meta.json").read_text())
-    labels = np.frombuffer(gzip.decompress((written / "network.bin.gz").read_bytes()), np.uint8).reshape(4, len(g.z), -1)
+    labels = np.frombuffer(gzip.decompress((written / "network.bin.gz").read_bytes()), np.uint8)[:-export.STAMP].reshape(4, len(g.z), -1)
     pavement = ground._pavement(g, None, export.ANY_RAMP)
     for row, label in zip(meta["network"], labels):
         cases = ground.usable_cases(g, export.ANY_RAMP, row["climb_m"], any_corner=row["corners"] == "any", pavement=pavement)
@@ -176,11 +177,12 @@ def test_network_file_is_usable_at(g, written):
 
 @pytest.mark.network
 def test_limits_are_told(g, real, written):
-    told = {i["id"]: i for i in json.loads((written / "limits.json").read_text())}
+    told = {i["id"]: i for i in json.loads((written / "limits.json").read_text())["items"]}
     assert {"curbs", "curb_repeat", "road_edges", "unreachable", "ramps", "crowns", "facades", "trunks", "ground",
             "not_a_test"} <= set(told)
     assert all(i["title"] and i["text"] for i in told.values())
     assert f"{sum(int(export.tidy(b.levels)[2].sum()) for b in real[0])} cells" in told["roofs"]["text"]
+    assert "labelled measured" in told["ground"]["text"]
     c = g.manifest["curb_height"]
     assert f"{c['measured']} of {c['measured'] + c['estimated']}" in told["curbs"]["text"]
     assert "1.7 cm" in told["curb_repeat"]["text"] and "measured curbs only" in told["unreachable"]["text"].lower()
@@ -191,10 +193,27 @@ def test_limits_are_told(g, real, written):
 
 
 @pytest.mark.network
+def test_every_file_has_the_same_stamp(g, real, written, tmp_path):
+    stamp = json.loads((written / "meta.json").read_text())["version"]
+    assert json.loads((written / "limits.json").read_text())["version"] == stamp and len(stamp) == export.STAMP
+    for name in FILES - {"meta.json", "limits.json"}:
+        assert gzip.decompress((written / name).read_bytes())[-export.STAMP:].decode() == stamp, name
+    other = g.H.copy()
+    other[0, 0] += 0.01
+    assert export.stamp(g, *real[:2]) == stamp != export.stamp(dataclasses.replace(g, H=other), *real[:2])
+
+
+@pytest.mark.network
 def test_page_facts(g, real, written):
     meta = json.loads((written / "meta.json").read_text())
     assert len(meta["trees"]) == len(real[1]) and len(meta["buildings"]) == len(real[0])
     for t, row in zip(real[1], meta["trees"]):
         assert row["crown_m"] <= t.crown_m + 0.005 and row["crown_from"] == t.crown_from
     assert len(meta["curbs"]) >= 20 and all(0 <= c["runs_measured"] <= 1 for c in meta["curbs"])
-    assert meta["flown"].startswith("2021-04-14") and {"City of Seattle", "USGS 3DEP"} <= {c["name"] for c in meta["credits"]}
+    assert meta["flown"] == "2021-04-13" and meta["flown_utc"].startswith("2021-04-14")  # 17:09 in Seattle
+    assert "2021-04-13" in next(c["date"] for c in meta["credits"] if c["name"] == "USGS 3DEP")
+    assert set(meta["errors"]["rise_m"]) == {"road", "sidewalk", "verge"}
+    assert meta["errors"]["rise_m"]["road"] == g.manifest["elevation"]["error"]["road"]["held_out"]["p95"]
+    edge = meta["errors"]["edge_m"]
+    assert 0.2 < edge["median"] < 0.5 and 0.8 < edge["worst"] < 1.3 and edge["curbs"] == sum(c.placed == "LiDAR" for c in g.curbs)
+    assert {"City of Seattle", "USGS 3DEP"} <= {c["name"] for c in meta["credits"]}

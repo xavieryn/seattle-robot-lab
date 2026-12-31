@@ -211,14 +211,17 @@ def _curb_line(line, offset, others):
     return max(parts, key=lambda p: p.length) if len(parts) and parts[0].length else moved
 
 
-def _near(streets, points):
-    """Half the city width of every street, and the ground points around it."""
-    ground = points[points[:, 3] == 2]
+def half_widths(streets):
+    """Half the city width of every street, or half the usual one."""
     widths = [f["attributes"]["SURFACEWIDTH"] or 0 for f in streets]
     known = [w for w in widths if w > 0]
     unknown = np.median(known) if known else 25  # 25 ft is Seattle's usual street here
-    half = [(w or unknown) * FOOT / 2 for w in widths]
-    near = []
+    return [(w or unknown) * FOOT / 2 for w in widths]
+
+
+def _near(streets, points):
+    """half_widths, and the ground points around every street."""
+    ground, half, near = points[points[:, 3] == 2], half_widths(streets), []
     for f in streets:
         x0, z0, x1, z1 = f["geometry"].buffer(20).bounds
         x, z = ground[:, 0], ground[:, 1]

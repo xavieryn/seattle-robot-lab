@@ -401,7 +401,7 @@ def summary(houses, plants):
                           error="unknown"),
         "trees": dict(source="City of Seattle position, species and trunk; height and crown each have their own label",
                       trunk_from=dict(Counter(t.trunk_from for t in plants)),
-                      lidar_flown=fetch.flown(),
+                      lidar_flown_utc=fetch.flown(), lidar_flown_in_seattle=fetch.flown_there(),
                       season="mid-April: thin leaves, so measured crowns may be too small",
                       downloaded=tree_file.get("time"), records_downloaded=tree_file.get("count"),
                       pinned="the city changes this layer daily; this copy stays until a refresh is asked for",

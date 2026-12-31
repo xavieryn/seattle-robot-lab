@@ -164,6 +164,15 @@ def test_nothing_beside_a_curb_is_measured(g):
 
 
 @pytest.mark.network
+def test_height_error_comes_from_points_left_out(g):
+    for name in ("road", "sidewalk", "verge"):
+        told = g.manifest["elevation"]["error"][name]
+        out = told["held_out"]
+        assert out["points"] > 1000 and 0 < out["median"] < out["p95"] <= out["worst"]
+        assert told["p95"] <= out["p95"] < 0.25, name  # points the surface was not made from fit less well
+
+
+@pytest.mark.network
 def test_manifest_tells_what_is_wrong_with_the_curbs(g):
     told = g.manifest["curb_height"]
     assert "15.2 cm reads about 1.7 cm low" in told["bias"] and "20 cm about 2.2 cm low" in told["bias"]

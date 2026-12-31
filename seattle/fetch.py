@@ -22,6 +22,7 @@ import urllib.parse
 import urllib.request
 import zipfile
 import zlib
+from zoneinfo import ZoneInfo
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
@@ -294,6 +295,11 @@ def _utc(gps):
 def flown(cache=RAW):
     """When the laser first passed over the box, UTC, from the points' own GPS time."""
     return _sources(Path(cache))["lidar"]["flown"][0]
+
+
+def flown_there(cache=RAW):
+    """The same time on a clock in Seattle."""
+    return datetime.datetime.fromisoformat(flown(cache)).astimezone(ZoneInfo("America/Los_Angeles")).isoformat()
 
 
 def lidar(cache=RAW, box=LIDAR_BOX):

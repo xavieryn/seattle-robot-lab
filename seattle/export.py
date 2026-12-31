@@ -5,6 +5,7 @@ All that is drawn must say where it comes from, so limits.json is made here, fro
 """
 import datetime
 import gzip
+import hashlib
 import itertools
 import json
 from concurrent.futures import ThreadPoolExecutor
@@ -19,6 +20,7 @@ from seattle import curbs, fetch, frame, ground, things
 
 OUT = Path(__file__).resolve().parent.parent / "web" / "data"
 STEP = 0.002  # metres, of the heights in the file
+STAMP = 16  # letters of the stamp at the end of every file
 ROOF, ROOF_FILLED, WALL = range(3)
 CLIMBS = 0.08, 0.10  # metres, the robot's choices on the page
 ANY_RAMP = 0.30  # steeper than every ramp here
@@ -241,8 +243,20 @@ def building_mesh(b, g):
     return np.array(out, float).reshape(-1, 3, 3), np.array(kinds, int)
 
 
-def _pack(path, *arrays):
-    path.write_bytes(gzip.compress(b"".join(np.ascontiguousarray(a).tobytes() for a in arrays), 9, mtime=0))
+def stamp(g, buildings, trees):
+    """One name for this export. Every file ends with it, so the page notices files of two exports."""
+    code = hashlib.sha256()
+    for file in sorted(Path(__file__).parent.glob("*.py")):
+        code.update(file.read_bytes())
+    for a in (g.H, g.S, g.Q):
+        code.update(a.tobytes())
+    code.update(json.dumps([[b.id, b.base, b.eave, b.ridge, b.outline.wkt] for b in buildings] + [list(t) for t in trees], default=str).encode())
+    code.update(json.dumps(g.manifest, default=str).encode())
+    return code.hexdigest()[:STAMP]
+
+
+def _pack(path, version, *arrays):
+    path.write_bytes(gzip.compress(b"".join(np.ascontiguousarray(a).tobytes() for a in arrays) + version.encode(), 9, mtime=0))
 
 
 def _delta(a):
@@ -255,7 +269,7 @@ def read_grid(folder):
     """(H, S, quality) as the page reads them."""
     meta = json.loads((Path(folder) / "meta.json").read_text())["grid"]
     n = meta["n"]
-    high, low, surface, q = np.frombuffer(gzip.decompress((Path(folder) / "grid.bin.gz").read_bytes()), np.uint8).reshape(4, n, n)
+    high, low, surface, q = np.frombuffer(gzip.decompress((Path(folder) / "grid.bin.gz").read_bytes()), np.uint8)[:-STAMP].reshape(4, n, n)
     steps = np.cumsum(high.astype(np.uint16) * 256 + low, axis=1, dtype=np.uint16)
     return meta["lowest"] + steps * meta["step"], surface, q
 
@@ -265,7 +279,7 @@ def _planes(a, count):
     return [((a >> (8 * k)) & 255).astype(np.uint8) for k in range(count)]
 
 
-def _pack_mesh(path, verts, tris):
+def _pack_mesh(path, version, verts, tris):
     """Neighbours in space next to each other, vertices numbered as they come up, so both change little.
 
     In the file: rows, then columns, as differences in 2 bytes; then for every corner how far its vertex is
@@ -284,14 +298,14 @@ def _pack_mesh(path, verts, tris):
     fresh = np.maximum.accumulate(index)
     below = np.concatenate([[0], fresh[:-1] + 1]) - index
     steps = np.diff(verts, axis=0, prepend=0).astype(np.int64)
-    _pack(path, *_planes(steps[:, 0], 2), *_planes(steps[:, 1], 2), *_planes(below, 3))
+    _pack(path, version, *_planes(steps[:, 0], 2), *_planes(steps[:, 1], 2), *_planes(below, 3))
     return len(verts), len(tris)
 
 
 def read_ground(folder):
     """(vertices as row and column, triangles) as the page reads them."""
     meta = json.loads((Path(folder) / "meta.json").read_text())["ground"]
-    raw = np.frombuffer(gzip.decompress((Path(folder) / "ground.bin.gz").read_bytes()), np.uint8).astype(np.int64)
+    raw = np.frombuffer(gzip.decompress((Path(folder) / "ground.bin.gz").read_bytes()), np.uint8)[:-STAMP].astype(np.int64)
     v, k = meta["vertices"], 3 * meta["triangles"]
     rows, columns = (np.cumsum(raw[o:o + v] + 256 * raw[o + v:o + 2 * v]) % 65536 for o in (0, 2 * v))
     below = raw[4 * v:].reshape(3, k)
@@ -301,6 +315,14 @@ def read_ground(folder):
         index[m] = fresh - b
         fresh += b == 0
     return np.column_stack([rows, columns]), index.reshape(-1, 3)
+
+
+def edge_error(g, streets):
+    """How far LiDAR curbs lie from half the city's street width (the usual one where the city gives none), which places the other curbs."""
+    half = dict(zip((f["attributes"]["COMPKEY"] for f in streets), curbs.half_widths(streets)))
+    off = [abs(c.line.interpolate(0.5, normalized=True).distance(g.streets[c.street_id]) - half[c.street_id])
+           for c in g.curbs if c.placed == "LiDAR"]
+    return dict(median=round(float(np.median(off)), 2), worst=round(max(off), 2), curbs=len(off))
 
 
 def limits(g, houses, plants, stable):
@@ -353,7 +375,8 @@ def limits(g, houses, plants, stable):
                             {s["id"] for s in steep} and r["lidar_slope"] is not None)
              + ". The city says they face the corner at an angle; ours face straight across the street."),
         item("ground", "Not all ground was measured",
-             f"{cells['measured'] / g.Q.size:.0%} of the ground cells are measured: laser points are near them. Another "
+             f"{cells['measured'] / g.Q.size:.0%} of the ground cells are labelled measured: three laser points within {ground.SUPPORT:.0f} m, none that "
+             f"disagrees by over {ground.DISAGREE:.2f} m, and not under a building, on a ramp or beside an estimated curb. Another "
              f"{cells['modelled'] / g.Q.size:.0%}, within {curbs.MIXED} m of a curb, are modelled from the curb height. Ground under buildings is filled in and not shown."),
         item("roofs", "Roofs are 1 m squares",
              f"Roof heights come from LiDAR in 1 m squares; {roofs['filled_from_neighbours']} of "
@@ -385,8 +408,9 @@ def write(g, buildings, trees, out=OUT):
     n = len(g.x)
     lowest = float(np.floor(g.H.min()))
     steps = ((g.H.astype(float) - lowest) / STEP).round().astype(np.uint16)
+    version = stamp(g, buildings, trees)
     pool = ThreadPoolExecutor()  # compressing is the slow part
-    jobs = [pool.submit(_pack, out / "grid.bin.gz", *_delta(steps), g.S.astype(np.uint8), g.Q)]
+    jobs = [pool.submit(_pack, out / "grid.bin.gz", version, *_delta(steps), g.S.astype(np.uint8), g.Q)]
 
     # Ground that is drawn: not the filled-in cells under buildings.
     z = np.pad(lowest + steps * STEP, ((0, 1), (0, 1)), mode="edge")
@@ -396,14 +420,14 @@ def write(g, buildings, trees, out=OUT):
     p = verts[tris]
     spots = np.concatenate([p, (p + p[:, [1, 2, 0]]) // 2, p.mean(1, keepdims=True).astype(int)], 1)
     tris = tris[~under[spots[..., 0], spots[..., 1]].all(1)]
-    drawn = pool.submit(_pack_mesh, out / "ground.bin.gz", verts, tris)
+    drawn = pool.submit(_pack_mesh, out / "ground.bin.gz", version, verts, tris)
 
     made = [building_mesh(b, g) for b in buildings]
     corner = np.array([frame.BLOCK[0], lowest, frame.BLOCK[1]])
     solid = np.concatenate([t for t, _ in made])
     low = corner - [1, 10, 1]
     size = 0.003  # metres, step of the coordinates in the file
-    jobs.append(pool.submit(_pack, out / "buildings.bin.gz", ((solid - low) / size).round().clip(0, 65535).astype(np.uint16).reshape(-1, 3),
+    jobs.append(pool.submit(_pack, out / "buildings.bin.gz", version, ((solid - low) / size).round().clip(0, 65535).astype(np.uint16).reshape(-1, 3),
                             np.concatenate([k for _, k in made]).astype(np.uint8)))
 
     networks, labels = [], []
@@ -418,7 +442,7 @@ def write(g, buildings, trees, out=OUT):
         networks.append(dict(climb_m=climb, corners="any" if any_corner else "mapped", parts=[dict(area_m2=round(p.area, 1), why=p.why) for p in u.parts],
                              crossings=[[_end(g, a), _end(g, b)] for a, b in u.crossings],
                              cases_m2={name: round(n.parts[0].area, 1) for name, n in cases.items()}))
-    jobs.append(pool.submit(_pack, out / "network.bin.gz", *labels))
+    jobs.append(pool.submit(_pack, out / "network.bin.gz", version, *labels))
 
     streets = fetch.layer("streets")
     names = {f["attributes"]["COMPKEY"]: " ".join(w.capitalize() for w in f["attributes"]["UNITDESC"].split()) for f in streets}
@@ -431,13 +455,12 @@ def write(g, buildings, trees, out=OUT):
                 lines.append(dict(street=names[c.street_id], height_m=round(c.height, 3), source=c.source, placed=c.placed, why=c.why,
                                   half_gap_m=c.half_gap and round(c.half_gap, 3), runs_measured=round(share, 2), lowest_m=least,
                                   highest_m=most, line=np.round(shapely.get_coordinates(part), 2).tolist()))
-    errors, sources = g.manifest["elevation"]["error"], fetch._sources(fetch.RAW)
-    shift = sources["lidar_alignment"]
+    errors = g.manifest["elevation"]["error"]
     day = lambda name: fetch.source(name)["time"][:10]
     up, east, south = sun(SUMMER)
     vertices, triangles = drawn.result()
     meta = dict(
-        block=frame.BLOCK, cell=ground.CELL,
+        version=version, block=frame.BLOCK, cell=ground.CELL,
         grid=dict(n=n, x0=float(g.x[0]), z0=float(g.z[0]), lowest=lowest, step=STEP),
         ground=dict(vertices=vertices, triangles=triangles),
         solid=dict(triangles=len(solid), low=low.tolist(), size=size),
@@ -445,14 +468,14 @@ def write(g, buildings, trees, out=OUT):
         trees=[dict(id=t.id, x=round(t.x, 2), z=round(t.z, 2), trunk_m=round(t.trunk_m, 3), height=round(t.height, 2),
                     crown_m=round(t.crown_m, 2), genus=t.genus, evergreen=t.evergreen, conifer=t.genus in CONIFERS,
                     height_from=t.height_from, crown_from=t.crown_from, crown_note=t.crown_note, doubtful=t.doubtful) for t in trees],
-        curbs=lines, network=networks, sun=dict(summer=[east, up, south]), flown=fetch.flown(),
-        errors=dict(rise_m={k: v["p95"] for k, v in errors.items()},
-                    distance_m=round(float(np.hypot(shift["dx"], shift["dz"])), 2)),
+        curbs=lines, network=networks, sun=dict(summer=[east, up, south]), flown=fetch.flown_there()[:10], flown_utc=fetch.flown(),
+        errors=dict(rise_m={k: v["held_out"]["p95"] for k, v in errors.items()},
+                    edge_m=edge_error(g, streets), corner_radius_m=ground.CORNER_RADIUS),
         credits=[
             dict(name="City of Seattle", what="building outlines, sidewalks, curb ramps, streets, trees",
                  licence="City of Seattle open data; the city gives no warranty that it is accurate or complete", date=day("trees"),
                  url="https://data.seattle.gov"),
-            dict(name="USGS 3DEP", what="LiDAR, King County 2021", licence="public domain", date="flown " + fetch.flown()[:10],
+            dict(name="USGS 3DEP", what="LiDAR, King County 2021", licence="public domain", date="flown " + fetch.flown_there()[:10],
                  url="https://www.usgs.gov/3d-elevation-program"),
             dict(name="Elm Street Lab", what="page shell and controls, by John Pignato", licence="MIT", date="copied 2026-12-31",
                  url="https://github.com/jpig18/elm-street-lab"),
@@ -461,7 +484,7 @@ def write(g, buildings, trees, out=OUT):
             dict(name="three.js", what="3D drawing, version 0.188.0", licence="MIT", date="copied 2026-12-31", url="https://threejs.org"),
         ])
     (out / "meta.json").write_text(json.dumps(meta, separators=(",", ":")))
-    (out / "limits.json").write_text(json.dumps(limits(g, buildings, trees, stable), indent=1))
+    (out / "limits.json").write_text(json.dumps(dict(version=version, items=limits(g, buildings, trees, stable)), indent=1))
     for job in jobs:
         job.result()
 

@@ -1,3 +1,8 @@
+import fcntl
+import os
+import pickle
+
+import numpy as np
 import pytest
 
 from seattle import fetch, ground, things
@@ -9,23 +14,45 @@ def pytest_configure(config):
         fetch.main()
 
 
-@pytest.fixture(scope="session")
-def g():
-    return ground.build()  # one build serves every test that needs it
+def once(factory, name, make):
+    """What make() returns, made by the first worker that asks and read from disk by all."""
+    folder = factory.getbasetemp()
+    folder = folder.parent if "PYTEST_XDIST_WORKER" in os.environ else folder  # one for the whole run
+    file = folder / f"{name}.pickle"
+    with open(folder / f"{name}.lock", "w") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        if not file.exists():
+            part = file.with_suffix(".part")
+            part.write_bytes(pickle.dumps(make(), protocol=5))
+            part.rename(file)
+    return pickle.loads(file.read_bytes())
 
 
 @pytest.fixture(scope="session")
-def real(g):
+def g(tmp_path_factory):
+    """The ground, built once per run. Nobody may change it."""
+    made = once(tmp_path_factory, "ground", ground.build)
+    for a in (made.H, made.S, made.Q, made.x, made.z):
+        a.flags.writeable = False
+    return made
+
+
+@pytest.fixture(scope="session")
+def real(g, tmp_path_factory):
     """Buildings and trees of the block, and the raw points."""
     p = fetch.lidar()
-    return things.buildings(fetch.layer("buildings"), p, g), things.trees(fetch.layer("trees"), p, g, fetch.flown()), p
+    p.flags.writeable = False
+    houses, plants = once(tmp_path_factory, "things", lambda: (
+        things.buildings(fetch.layer("buildings"), p, g), things.trees(fetch.layer("trees"), p, g, fetch.flown())))
+    for b in houses:
+        for a in b.levels:
+            if isinstance(a, np.ndarray):
+                a.flags.writeable = False
+    return houses, plants, p
 
 
 def pytest_collection_modifyitems(items):
-    """Tests on real data stay together by file, so that each file loads and builds only once.
-
-    test_things and test_export need the same ground as test_ground, so they share a worker.
-    """
+    """Tests on real data stay together by file, so that a worker reads each thing once. The ground is shared."""
     for item in items:
         if item.get_closest_marker("network"):
-            item.add_marker(pytest.mark.xdist_group(item.path.stem.replace("things", "ground").replace("export", "ground")))
+            item.add_marker(pytest.mark.xdist_group(item.path.stem.replace("things", "ground")))

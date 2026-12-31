@@ -187,12 +187,40 @@ def _place_ramps(city, road, walks, found):
     return placed, listed
 
 
+def _spread(miss):
+    return dict(points=len(miss), median=round(float(np.median(miss)), 3), p95=round(float(np.percentile(miss, 95)), 3),
+                worst=round(float(miss.max()), 3))
+
+
+def _held_out(points, z, paved, folds=10):
+    """How far each point lies above a surface smoothed from the other points: the honest error of a height."""
+    fold, miss = np.random.default_rng(0).integers(folds, size=len(points)), np.empty(len(points))
+    for k in range(folds):
+        for m in (paved, np.ones(len(points), bool)):  # as in build(): pavement from pavement points alone
+            ask, know = (fold == k) & (paved if m is paved else ~paved), (fold != k) & m
+            miss[ask] = z[ask] - _smooth(points[know], z[know], points[ask])
+    return miss
+
+
 def _smooth(points, z, nodes):
     """Weighted plane through the nearest points at every node, far-off points counting less.
 
     Where points are too far away, straight lines between the nearest good nodes.
     """
-    distance, i = cKDTree(points).query(nodes, k=NEIGHBOURS)
+    tree = cKDTree(points)
+    with ThreadPoolExecutor() as pool:  # every node is on its own
+        fits = pool.map(lambda part: _planes(tree, points, z, part), np.array_split(nodes, len(nodes) // 50_000 + 1))
+    height, distance = (np.concatenate(k) for k in zip(*fits))
+    good = (distance[:, 7] < 1.5) & (distance[:, 2] <= SUPPORT)
+    height[~good] = LinearNDInterpolator(nodes[good], height[good])(nodes[~good])
+    lost = np.isnan(height)  # beyond the outermost good nodes
+    height[lost] = height[~lost][cKDTree(nodes[~lost]).query(nodes[lost])[1]] if lost.any() else 0
+    return height
+
+
+def _planes(tree, points, z, nodes):
+    """Height of the fitted plane at each node, and the distances to its points."""
+    distance, i = tree.query(nodes, k=NEIGHBOURS)
     d = points[i] - nodes[:, None]
     a = np.concatenate([np.ones((*d.shape[:2], 1)), d], 2)
     w = np.exp(-0.5 * (distance / np.maximum(SMOOTH, distance[:, 7:8] / 2)) ** 2)
@@ -203,11 +231,7 @@ def _smooth(points, z, nodes):
         fit = np.linalg.solve(np.einsum("nki,nkj->nij", aw, a) + keep, np.einsum("nki,nk->ni", aw, z[i])[..., None])[..., 0]
         # Far-off points fade out gradually: a hard limit would make neighbouring nodes jump.
         w = near / (1 + ((z[i] - np.einsum("nki,ni->nk", a, fit)) / 0.05) ** 2)
-    height, good = fit[:, 0], (distance[:, 7] < 1.5) & (distance[:, 2] <= SUPPORT)
-    height[~good] = LinearNDInterpolator(nodes[good], height[good])(nodes[~good])
-    lost = np.isnan(height)  # beyond the outermost good nodes
-    height[lost] = height[~lost][cKDTree(nodes[~lost]).query(nodes[lost])[1]] if lost.any() else 0
-    return height
+    return fit[:, 0], distance
 
 
 def _fit_ramp(r, road_level, plain, surface):
@@ -354,13 +378,13 @@ def usable_at(g, max_ramp_slope, max_curb=0.0, closed=None, any_corner=False, me
     return _join(g, _pavement(g, closed, max_ramp_slope), max_curb, any_corner, measured_only, higher)
 
 
-def usable_cases(g, max_ramp_slope, max_curb, closed=None, any_corner=False, pavement=None):
+def usable_cases(g, max_ramp_slope, max_curb, closed=None, any_corner=False, pavement=None, why=True):
     """usable_at for each of CURB_CASES: how much of the answer rests on the curb heights.
 
     `pavement` is the slow part, _pavement() for these ramps, if it is there already.
     """
     pavement = pavement or _pavement(g, closed, max_ramp_slope)
-    return {name: _join(g, pavement, max_curb, any_corner, **case) for name, case in CURB_CASES.items()}
+    return {name: _join(g, pavement, max_curb, any_corner, why=why, **case) for name, case in CURB_CASES.items()}
 
 
 def network(g, closed=None):
@@ -388,32 +412,33 @@ def _pavement(g, closed, max_ramp_slope):
     room = distance_transform_edt(pavement & ~closed) * CELL - CELL / 2
     islands, n = label(room >= ROBOT / 2, np.ones((3, 3)))
     if not n:
-        return SimpleNamespace(closed=closed, ramps=ramps, islands=islands, n=0, cells=[], area=float(pavement.sum()) * CELL**2)
+        return SimpleNamespace(closed=closed, ramps=ramps, n=0, area=float(pavement.sum()) * CELL**2)
     # A cell belongs to the island of the nearest place the robot's centre can be, if the robot reaches it.
     far, nearest = distance_transform_edt(islands == 0, return_indices=True)
     every = np.argwhere(pavement & ~closed & (far * CELL <= ROBOT / 2 + CELL))
     of = islands[tuple(nearest[:, every[:, 0], every[:, 1]])]
     order = np.argsort(of, kind="stable")
     cells = np.split(every[order], np.searchsorted(of[order], np.arange(1, n + 1)))  # by island, 0 is empty
-    return SimpleNamespace(closed=closed, ramps=ramps, islands=islands, n=n, cells=cells, area=float(pavement.sum()) * CELL**2)
+    centres = np.nonzero(islands)
+    tree = cKDTree(np.column_stack([g.x[centres[1]], g.z[centres[0]]]))
+    return SimpleNamespace(closed=closed, ramps=ramps, tree=tree, of=islands[centres], n=n, cells=cells, area=float(pavement.sum()) * CELL**2)
 
 
-def _join(g, on, climb, any_corner=False, measured_only=False, higher=0.0):
+def _join(g, on, climb, any_corner=False, measured_only=False, higher=0.0, why=True):
     """Join the islands by road crossings.
 
     A robot rolls straight off a ramp until it is ROLL_OFF into the road, then crosses one street in a
     straight line to the same place before another ramp; with `climb` also from corners whose curb is no
     higher than that. Width only: the slope of pavement, cross slope and traffic are not looked at.
+    Without `why`, parts come without reasons, which takes a tenth of the time.
     """
     steps = {r.id: ("ramp slope", abs(r.slope)) for r in on.ramps}
     if not on.n:
         return Network([], [], on.area, steps)
-    centres = np.argwhere(on.islands)
-    tree = cKDTree(np.column_stack([g.x[centres[:, 1]], g.z[centres[:, 0]]]))
 
     def island(xy, reach):
-        far, k = tree.query(xy, distance_upper_bound=reach)
-        return int(on.islands[tuple(centres[k])]) if np.isfinite(far) else 0
+        far, k = on.tree.query(xy, distance_upper_bound=reach)
+        return int(on.of[k]) if np.isfinite(far) else 0
 
     ends = [(r.id, np.array(r.point) - ROLL_OFF * np.array(r.out), island(np.array(r.point) + r.run / 2 * np.array(r.out), ROBOT))
             for r in on.ramps]
@@ -448,7 +473,7 @@ def _join(g, on, climb, any_corner=False, measured_only=False, higher=0.0):
         ramps = [name for name, i in ramp_of.items() if i and root(i) == k]
         parts.append(Part(len(cells) * CELL**2, (float(g.x[middle[1]]), float(g.z[middle[0]])), ramps, cells, ""))
     parts.sort(key=lambda p: -p.area)
-    parts = parts[:1] + [p._replace(why=_cut_off(g, p, joined)) for p in parts[1:]]
+    parts = parts[:1] + [p._replace(why=_cut_off(g, p, joined)) for p in parts[1:]] if why else parts
     return Network(parts, crossings, on.area - sum(p.area for p in parts), steps)
 
 
@@ -536,7 +561,10 @@ def build():
     S[(past_road <= CURB_TOP) & ~is_road] = CURB
     S[is_road] = ROAD
 
-    step = fine(_curb_height(found, nodes)) * _fade(past_road)
+    close = shapely.distance(road, shapely.points(nodes)) < FADE[1] + 2 * NODE  # farther out the step has faded
+    step = np.zeros(len(nodes))
+    step[close] = _curb_height(found, nodes[close])
+    step = fine(step) * _fade(past_road)
     step[is_road] = 0
     base = np.where(np.isin(S, [YARD, BUILDING]), fine(smooth), fine(smooth_paved))
     plain = RegularGridInterpolator((z, x), base + step, bounds_error=False, fill_value=None)
@@ -603,11 +631,15 @@ def build():
     slopes = _slopes(H, x, z, streets, ground)
     residual = np.abs(RegularGridInterpolator((z, x), H, bounds_error=False)(clear[:, [1, 0]]) - clear[:, 2])
     cell = tuple(np.clip(((clear[:, k] - v[0]) / CELL).round().astype(int), 0, n - 1) for k, v in ((1, z), (0, x)))
+    held = np.abs(_held_out(p[use, :2], level[use], on_paved[use]))
+    held_in = (p[use, 0] > x0) & (p[use, 0] < x1) & (p[use, 1] > z0) & (p[use, 1] < z1)
+    held_at = tuple(np.clip(((p[use, k] - v[0]) / CELL).round().astype(int), 0, n - 1) for k, v in ((1, z), (0, x)))
     errors = {}
     for name, code in (("road", ROAD), ("sidewalk", SIDEWALK), ("verge", VERGE)):
         planned_here, used = residual[planned[cell] == code], residual[(S[cell] == code) & M[cell]]
         errors[name] = dict(points=len(used), median=round(float(np.median(used)), 3),
                             p95=round(float(np.percentile(used, 95)), 3), worst=round(float(used.max()), 3),
+                            held_out=_spread(held[held_in & (S[held_at] == code) & M[held_at]]),
                             worst_before_cells_were_refused=round(float(planned_here.max()), 3))
     measured = [c for c in found if c.source == "measured"]
     again = sum(c.half_gap is not None and c.half_gap <= 0.05 for c in measured)
@@ -616,7 +648,8 @@ def build():
         "elevation": dict(source="USGS 3DEP LiDAR, King County 2021", unit="cells of 0.05 m", measured=int(M.sum()),
                           modelled=int((Q == MODELLED).sum()), estimated=int((Q == ESTIMATED).sum()),
                           error=errors, error_unit="metres between raw ground points and measured cells, over 0.5 m "
-                          "from curbs; the surface was made from these same points. The worst error is capped: cells that "
+                          "from curbs; the surface was made from these same points, but in held_out each point was left out of the "
+                          "surface it is compared with, a tenth at a time. The worst error is capped: cells that "
                           f"miss two points by over {DISAGREE} m are refused, and those that miss one are not called "
                           f"measured. Cells within {curbs.MIXED} m of a curb are modelled from the curb height and the "
                           "ground beside it, not measured, and no error here covers them"),
@@ -657,7 +690,7 @@ def build():
         pavements = list(pool.map(lambda slope: _pavement(g, None, slope), limits))
     for slope, pavement in zip(limits, pavements):
         for curb, any_corner in ((0.0, False), (0.08, False), (0.10, False), (0.08, True), (0.10, True)):
-            cases = usable_cases(g, slope, curb, any_corner=any_corner, pavement=pavement) if curb else {"as recorded": _join(g, pavement, 0)}
+            cases = usable_cases(g, slope, curb, any_corner=any_corner, pavement=pavement, why=False) if curb else {"as recorded": _join(g, pavement, 0, why=False)}
             manifest["network"]["usable_at"].append(dict(
                 max_ramp_slope=slope, max_curb_m=curb, corners="any corner" if any_corner else "with a mapped ramp",
                 cases={name: dict(parts=len(u.parts), largest_m2=round(u.parts[0].area, 1), crossings=len(u.crossings),

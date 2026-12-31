@@ -5,14 +5,14 @@ import { Sky } from './vendor/three/addons/Sky.js';
 import { shell, make, VIRIDIS, blend } from './shell.js';
 
 // Every setting is here. Later parts add keys, and a branch in change().
-const state = { view: 'orbit', overlay: 'none', climb: .08, corners: 'mapped', season: 'summer', cleared: .5, people: 'off', cars: 'off' };
+const state = { view: 'orbit', measure: 'on', overlay: 'none', climb: .08, corners: 'mapped', season: 'summer', cleared: .5, people: 'off', cars: 'off' };
 const ROAD = 0, CURB = 1, SIDEWALK = 2, RAMP = 3, BUILDING = 6, MEASURED = 1, MODELLED = 2;
 const SURFACES = ['road', 'curb', 'sidewalk', 'ramp', 'verge', 'yard', 'building'];
 const EYE = 1.6, SPEED = 1.6; // metres, metres per second
 const COLOURS = { measured: '#2f7fd1', modelled: '#8a6fd0', estimated: '#f08c1a', reach: '#1fa35b', cut: '#d8433b' };
 
-const json = async f => { const r = await fetch(f); if (!r.ok) throw Error(`${f} did not load`); return r.json(); };
-const unzip = async f => { const r = await fetch(f); if (!r.ok) throw Error(`${f} did not load`); return new Uint8Array(await new Response(r.body.pipeThrough(new DecompressionStream('gzip'))).arrayBuffer()); };
+const load = async (f, how) => { const r = await fetch(f, how); if (!r.ok) throw Error(`${f} did not load`); return r; };
+const unzip = async f => new Uint8Array(await new Response((await load(f)).body.pipeThrough(new DecompressionStream('gzip'))).arrayBuffer());
 const metres = (v, k = 2) => `${v.toFixed(k)} m`, percent = v => `${Math.round(v * 100)}%`;
 const random = seed => () => { seed = (seed + 0x6D2B79F5) | 0; let t = Math.imul(seed ^ seed >>> 15, 1 | seed); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; };
 
@@ -22,26 +22,42 @@ ui.say.textContent = 'Loading the block…';
 
 async function start() {
   // Without the list of what is not real there is no page.
-  const [meta, limits, grid, groundFile, solidFile, networkFile] = await Promise.all([json('data/meta.json'), json('data/limits.json'), ...['grid', 'ground', 'buildings', 'network'].map(f => unzip(`data/${f}.bin.gz`))]);
+  const meta = await (await load('data/meta.json', { cache: 'no-cache' })).json(), version = meta.version;
+  const [told, ...files] = await Promise.all([load(`data/limits.json?v=${version}`).then(r => r.json()), ...['grid', 'ground', 'buildings', 'network'].map(f => unzip(`data/${f}.bin.gz?v=${version}`))]);
+  // Every file of one export ends with the same stamp: old and new files together would draw a block that never was.
+  if (!version || told.version !== version || files.some(f => new TextDecoder().decode(f.subarray(-version.length)) !== version)) throw Error('its files come from different exports. Reload the page without the cache');
+  const limits = told.items, [grid, groundFile, solidFile, networkFile] = files.map(f => f.subarray(0, -version.length));
   const { n, x0, z0, lowest, step } = meta.grid, cell = meta.cell, phone = innerWidth <= 700;
   const [left, back, right, front] = meta.block, mid = [(left + right) / 2, (back + front) / 2]; // the scene is centred on the block, y from the lowest ground
 
   // The grids: height in steps, surface, quality
-  const H = new Uint16Array(n * n), S = grid.subarray(2 * n * n, 3 * n * n), Q = grid.subarray(3 * n * n);
+  const H = new Uint16Array(n * n), S = grid.subarray(2 * n * n, 3 * n * n), Q = grid.subarray(3 * n * n, 4 * n * n);
   for (let i = 0; i < n; i++) for (let j = 0, v = 0, k = i * n; j < n; j++, k++) H[k] = v += grid[k] * 256 + grid[n * n + k];
   const column = x => Math.min(n - 1, Math.max(0, Math.round((x - x0) / cell))), row = z => Math.min(n - 1, Math.max(0, Math.round((z - z0) / cell)));
   const at = (x, z) => row(z) * n + column(x), inside = ([x, z]) => x >= left && x <= right && z >= back && z <= front;
   const up = (x, z) => H[at(x, z)] * step, put = (x, y, z) => new THREE.Vector3(x - mid[0], y, z - mid[1]);
 
   // Measuring
+  const off = (c, p) => { let best = Infinity; for (let k = 0; k + 1 < c.line.length; k++) { const [a, b] = [c.line[k], c.line[k + 1]], l = (b[0] - a[0]) ** 2 + (b[1] - a[1]) ** 2, t = l ? Math.max(0, Math.min(1, ((p[0] - a[0]) * (b[0] - a[0]) + (p[1] - a[1]) * (b[1] - a[1])) / l)) : 0; best = Math.min(best, Math.hypot(a[0] + t * (b[0] - a[0]) - p[0], a[1] + t * (b[1] - a[1]) - p[1])); } return best; };
+  const nearest = p => meta.curbs.reduce((a, b) => off(b, p) < off(a, p) ? b : a);
+  function place(p) { // what is known about where this end is
+    const r = Math.round(.5 / cell), i = row(p[1]), j = column(p[0]); let edge = false;
+    for (let a = Math.max(0, i - r); a <= Math.min(n - 1, i + r) && !edge; a++) for (let b = Math.max(0, j - r); b <= Math.min(n - 1, j + r); b++) if (S[a * n + b] === CURB && Math.hypot(a - i, b - j) <= r) { edge = true; break; }
+    if (!edge) return { edge: null, text: 'is not at a road edge' };
+    const c = nearest(p), { median, worst } = meta.errors.edge_m;
+    if (off(c, p) > .7) return { edge: 'corner', text: `is at a corner drawn with an assumed radius of ${meta.errors.corner_radius_m} m` };
+    return c.placed === 'LiDAR' ? { edge: 'measured', text: 'is at a road edge that was found by laser' } : { edge: 'city width', text: `is at a road edge placed from a street width, typically ${metres(median, 1)} off, up to ${metres(worst, 0)}` };
+  }
   function measure(a, b) {
     if (![a, b].every(p => p?.length === 2 && p.every(Number.isFinite) && inside(p))) { ui.say.textContent = 'There is no data outside the block.'; return null; }
     const cells = [at(...a), at(...b)], kinds = cells.map(k => SURFACES[S[k]]), q = cells.map(k => Q[k]);
     const distance = Math.hypot(b[0] - a[0], b[1] - a[1]), rise = (H[cells[1]] - H[cells[0]]) * step, slope = distance ? rise / distance : 0;
     const source = q.every(v => v === MEASURED) ? 'measured' : q.every(v => v === MEASURED || v === MODELLED) ? 'modelled' : 'estimated';
-    const why = kinds.includes('building') ? 'one end is under a building, where the ground is filled in' : q.includes(0) ? 'one end has too few laser points near it' : `one end is within 0.5 m of a curb, where the surface is modelled`;
+    const why = kinds.includes('building') ? 'one end is inside a building outline, where the ground is not checked' : q.includes(0) ? 'one end has too few laser points near it' : `one end is within 0.5 m of a curb, where the surface is modelled`;
     const known = kinds.map(k => meta.errors.rise_m[k]), rise_m = source === 'measured' && known.every(v => v !== undefined) ? Math.hypot(...known) : null;
-    const error = { distance_m: meta.errors.distance_m, rise_m, text: `Distance agrees with city data within ${metres(meta.errors.distance_m)}, the average shift between laser roofs and city outlines. ` + (rise_m === null ? 'The error of the height difference is unknown.' : `The height difference is good to about ${metres(rise_m)} against the laser points it was made from.`) };
+    const [from, to] = [place(a), place(b)];
+    const error = { rise_m, ends: [from.edge, to.edge], text: (rise_m === null ? 'The error of the height difference is unknown. ' : `Height difference: within about ${metres(rise_m)} in 95 of 100 cases, from laser points left out of the model. `)
+      + (from.text === to.text ? `Distance: each end ${from.text}. ` : `Distance: the first end ${from.text}; the second ${to.text}. `) + 'No distance here was checked on the street.' };
     ui.say.replaceChildren(make('b', { textContent: `${metres(distance)}, ${rise < 0 ? 'down' : 'up'} ${metres(Math.abs(rise))}` }), `slope ${(Math.abs(slope) * 100).toFixed(1)}%. ${source === 'measured' ? 'Measured.' : `${source === 'modelled' ? 'Modelled' : 'Estimated'}: ${why}.`} `, make('small', { textContent: error.text }));
     return { distance, rise, slope, source, error };
   }
@@ -108,12 +124,12 @@ async function start() {
   for (let k = 0, fresh = 0, o = 4 * vertices, c = triangles * 3; k < c; k++) { const below = groundFile[o + k] + 256 * groundFile[o + c + k] + 65536 * groundFile[o + 2 * c + k]; index[k] = fresh - below; if (!below) fresh++; }
   const land = new THREE.BufferGeometry(); land.setAttribute('position', new THREE.BufferAttribute(spots, 3)); land.setAttribute('normal', new THREE.BufferAttribute(new Int8Array(vertices * 3).map((_, k) => k % 3 === 1 ? 127 : 0), 3, true)); land.setIndex(new THREE.BufferAttribute(index, 1));
   groundMaterial.side = THREE.DoubleSide; const groundMesh = new THREE.Mesh(land, groundMaterial); groundMesh.receiveShadow = groundMesh.castShadow = true; scene.add(groundMesh);
-  { // The cut sides of the block, and plain country beyond it where we have no data
+  let sides, far; { // The cut sides of the block, and plain country beyond it where we have no data
     const p = [], side = (a, b, f) => { for (let k = 0; k < n - 8; k += 8) { const u = f(k), v = f(k + 8), y1 = H[u[0] * n + u[1]] * step, y2 = H[v[0] * n + v[1]] * step, q = ([i, j], y) => [x0 + j * cell - mid[0], y, z0 + i * cell - mid[1]]; p.push(...q(u, y1), ...q(u, -3), ...q(v, y2), ...q(v, y2), ...q(u, -3), ...q(v, -3)); } };
     side(0, 0, k => [0, k]); side(0, 0, k => [n - 1, k]); side(0, 0, k => [k, 0]); side(0, 0, k => [k, n - 1]);
     const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(p, 3)); g.computeVertexNormals();
-    scene.add(new THREE.Mesh(g, new THREE.MeshStandardMaterial({ color: '#6b6257', roughness: 1, side: THREE.DoubleSide })));
-    const far = new THREE.Mesh(new THREE.CircleGeometry(5500, 48).rotateX(-Math.PI / 2).translate(0, -3, 0), new THREE.MeshStandardMaterial({ color: '#a3aa9c', roughness: 1 })); scene.add(far);
+    scene.add(sides = new THREE.Mesh(g, new THREE.MeshStandardMaterial({ color: '#6b6257', roughness: 1, side: THREE.DoubleSide })));
+    far = new THREE.Mesh(new THREE.CircleGeometry(5500, 48).rotateX(-Math.PI / 2).translate(0, -3, 0), new THREE.MeshStandardMaterial({ color: '#a3aa9c', roughness: 1 })); scene.add(far);
   }
 
   // Buildings
@@ -193,10 +209,10 @@ async function start() {
       ui.dots([[COLOURS.measured, 'measured'], [COLOURS.modelled, 'modelled beside a curb'], [COLOURS.estimated, 'estimated']], `Trees are blue only if height and crown are both measured: ${count(meta.trees, seen)} of ${meta.trees.length}. A dashed curb line was not found by laser. Walls have no colour: their place is the city's, their look is ours.`);
     },
     network() {
-      const k = network(), label = networkFile.subarray(k * n * n, (k + 1) * n * n), { parts, crossings, cases_m2 } = meta.network[k], all = parts.reduce((s, p) => s + p.area_m2, 0);
+      const k = network(), label = networkFile.subarray(k * n * n, (k + 1) * n * n), { parts, crossings, cases_m2 } = meta.network[k], all = parts.reduce((s, p) => s + p.area_m2, 0), sizes = Object.values(cases_m2), least = Math.min(...sizes).toFixed(0), most = Math.max(...sizes).toFixed(0);
       cover(c => label[c] === 1 ? COLOURS.reach : label[c] ? COLOURS.cut : null);
       for (const line of crossings) extra.add(band([line[0], line[1]], .67, COLOURS.reach, { lift: .06, dashed: true }));
-      ui.dots([[COLOURS.reach, 'largest connected part'], [COLOURS.cut, 'cut off from it']], `${parts[0].area_m2.toFixed(0)} of ${all.toFixed(0)} m2 connected for a 0.67 m wide robot that climbs ${state.climb * 100} cm: ${parts.length} parts, ${crossings.length} crossings (dashed). ${state.corners === 'any' ? 'Crossing where the city has no ramp is not allowed by our rules. ' : 'It crosses only at corners where the city has a ramp. '}If the curbs are not as recorded: ${Object.entries(cases_m2).slice(1).map(([k, v]) => `${k}, ${v.toFixed(0)} m2`).join('; ')}. Every ramp counts, steep ones too. Click a red part to see why it is cut off.`);
+      ui.dots([[COLOURS.reach, 'largest connected part'], [COLOURS.cut, 'cut off from it']], `${least === most ? most : `Between ${least} and ${most}`} of ${all.toFixed(0)} m2 connected for a 0.67 m wide robot that climbs ${state.climb * 100} cm, ${least === most ? 'whatever we assume about curb heights' : 'depending on the real curb heights'}: ${Object.entries(cases_m2).map(([k, v]) => `${v.toFixed(0)} ${k === 'as recorded' ? 'as recorded (drawn here)' : k === 'measured curbs only' ? 'with measured curbs only' : `if curbs are ${k}`}`).join(', ')}. ${parts.length} parts, ${crossings.length} crossings (dashed). ${state.corners === 'any' ? 'Crossing where the city has no ramp is not allowed by our rules. ' : 'It crosses only at corners where the city has a ramp. '}Every ramp counts, steep ones too. Click a red part to see why it is cut off.`);
     },
     curbs() {
       for (const c of meta.curbs) extra.add(band(c.line, .8, new THREE.Color().setRGB(...blend(VIRIDIS, c.height_m / .2), THREE.SRGBColorSpace), { lift: .08, dashed: c.source !== 'measured' }));
@@ -209,16 +225,22 @@ async function start() {
   const pins = new THREE.Group(); scene.add(pins); let first = null;
   function pin(p, q) { const s = new THREE.Mesh(new THREE.SphereGeometry(.14, 16, 12), new THREE.MeshBasicMaterial({ color: '#ff2d6f', toneMapped: false })); s.position.copy(put(p[0], up(...p) + .1, p[1])); pins.add(s); if (q && Math.hypot(p[0] - q[0], p[1] - q[1])) pins.add(band([p, q], .1, '#ff2d6f', { lift: .1 })); }
   const ray = new THREE.Raycaster();
-  function hit(px, py) { // the ground under a pixel, as [x, z], or 'building', or null
-    const b = ui.canvas.getBoundingClientRect(); ray.setFromCamera(new THREE.Vector2((px - b.left) / b.width * 2 - 1, 1 - (py - b.top) / b.height * 2), camera);
-    const wall = ray.intersectObject(solid.mesh)[0]?.distance ?? Infinity, { origin: o, direction: d } = ray.ray, spot = t => [o.x + d.x * t + mid[0], o.z + d.z * t + mid[1]], under = t => { const p = spot(t); return inside(p) && S[at(...p)] !== BUILDING && o.y + d.y * t <= up(...p); };
-    for (let t = .2, was = 0; t < Math.min(wall, 900); was = t, t += Math.max(.05, t * .002)) if (under(t)) { let a = was, c = t; for (let k = 0; k < 20; k++) { const h = (a + c) / 2; under(h) ? c = h : a = h; } return spot(c); }
-    return wall < Infinity ? 'building' : null;
+  const patches = []; // the ground in 750 pieces, neighbours together, so that a click does not try every triangle
+  for (let k = 0; k < index.length; k += 3072) {
+    const g = new THREE.BufferGeometry(), box = new THREE.Box3(), v = new THREE.Vector3(), end = Math.min(index.length, k + 3072); g.setAttribute('position', land.attributes.position); g.setIndex(land.index); g.setDrawRange(k, end - k);
+    for (let c = k; c < end; c++) box.expandByPoint(v.fromBufferAttribute(land.attributes.position, index[c])); g.boundingSphere = box.getBoundingSphere(new THREE.Sphere()); patches.push(new THREE.Mesh(g, groundMaterial));
+  }
+  const kindOf = new Map([[solid.mesh, 'building'], [sides, 'side'], [far, 'beyond'], [trees.crowns, 'tree'], [trees.trunks, 'tree'], ...patches.map(p => [p, 'ground'])]);
+  function under(px, py, leaves = false) { // the first thing drawn under a pixel
+    const b = ui.canvas.getBoundingClientRect(); camera.updateMatrixWorld(); ray.setFromCamera(new THREE.Vector2((px - b.left) / b.width * 2 - 1, 1 - (py - b.top) / b.height * 2), camera);
+    const s = ray.intersectObjects([...kindOf.keys()].filter(o => leaves || kindOf.get(o) !== 'tree'), false)[0]; return s ? { what: kindOf.get(s.object), x: s.point.x, y: s.point.y, z: s.point.z } : null;
+  }
+  function hit(px, py) { // the ground as [x, z], or 'building', or null. Trees let a click through.
+    const s = under(px, py), p = s && [s.x + mid[0], s.z + mid[1]]; return s?.what === 'building' ? 'building' : s?.what === 'ground' && inside(p) ? p : null;
   }
   function describe(p) { // what an overlay has to say about a place; true if it said something
     if (state.overlay === 'curbs') {
-      const far = c => { let best = Infinity; for (let k = 0; k + 1 < c.line.length; k++) { const [a, b] = [c.line[k], c.line[k + 1]], l = (b[0] - a[0]) ** 2 + (b[1] - a[1]) ** 2, t = l ? Math.max(0, Math.min(1, ((p[0] - a[0]) * (b[0] - a[0]) + (p[1] - a[1]) * (b[1] - a[1])) / l)) : 0; best = Math.min(best, Math.hypot(a[0] + t * (b[0] - a[0]) - p[0], a[1] + t * (b[1] - a[1]) - p[1])); } return best; };
-      const c = meta.curbs.reduce((a, b) => far(b) < far(a) ? b : a); if (far(c) > .8) return false;
+      const c = nearest(p); if (off(c, p) > .8) return false;
       ui.say.replaceChildren(make('b', { textContent: `Curb ${(c.height_m * 100).toFixed(0)} cm, ${c.source}` }), `${c.street}. ${c.why ? `Why estimated: ${c.why}. ` : ''}${c.placed === 'LiDAR' ? '' : 'Its line is drawn from a street width, not found by laser. '}With a tenth of the points left out it passed as measured in ${Math.round(c.runs_measured * 12)} of 12 runs${c.lowest_m === null ? '' : `, with heights from ${(c.lowest_m * 100).toFixed(0)} to ${(c.highest_m * 100).toFixed(0)} cm`}.`); return true;
     }
     if (state.overlay === 'network') {
@@ -228,8 +250,10 @@ async function start() {
     return false;
   }
   function pick(px, py) {
+    if (state.measure !== 'on' && !['curbs', 'network'].includes(state.overlay)) return;
     const p = hit(px, py); if (p === 'building') { ui.say.textContent = 'That is a building. Click the ground to measure.'; return; } if (!p) { ui.say.textContent = 'There is no data outside the block.'; return; }
     if (!first && describe(p)) return;
+    if (state.measure !== 'on') return;
     if (!first) { clear(pins); pin(p); first = p; const q = Q[at(...p)]; ui.say.replaceChildren(make('b', { textContent: `On the ${SURFACES[S[at(...p)]]}` }), `${q === MEASURED ? 'measured' : q === MODELLED ? 'modelled beside a curb' : 'estimated'}, ${metres(lowest + up(...p), 1)} above sea level. Click a second point.`); }
     else { pin(p, first); measure(first, p); first = null; }
     redraw();
@@ -252,7 +276,7 @@ async function start() {
   addEventListener('pointermove', e => { if (!down) return; down.moved = Math.max(down.moved, Math.hypot(e.clientX - down.x, e.clientY - down.y)); if (state.view === 'walk' && down.moved > 5) { person.turn += (e.clientX - down.lx) * .004; person.tilt = Math.max(-1.3, Math.min(1.3, person.tilt + (e.clientY - down.ly) * .004)); stand(); } down.lx = e.clientX; down.ly = e.clientY; });
   addEventListener('pointerup', e => { fingers.delete(e.pointerId); if (down && down.moved < 6 && e.target === ui.canvas) pick(e.clientX, e.clientY); down = null; }); addEventListener('pointercancel', e => { fingers.delete(e.pointerId); down = null; });
   const moves = { KeyW: [1, 0], ArrowUp: [1, 0], KeyS: [-1, 0], ArrowDown: [-1, 0], KeyA: [0, -1], ArrowLeft: [0, -1], KeyD: [0, 1], ArrowRight: [0, 1] };
-  addEventListener('keydown', e => { if (moves[e.code] && state.view === 'walk' && !/INPUT|BUTTON|SUMMARY/.test(e.target.tagName)) { keys.add(e.code); e.preventDefault(); } }); addEventListener('keyup', e => keys.delete(e.code)); addEventListener('blur', () => { keys.clear(); held.clear(); });
+  addEventListener('keydown', e => { if (moves[e.code] && state.view === 'walk' && !(e.target.tagName === 'INPUT' && e.code.startsWith('Arrow'))) { keys.add(e.code); e.preventDefault(); } }); addEventListener('keyup', e => keys.delete(e.code)); addEventListener('blur', () => { keys.clear(); held.clear(); });
   const pad = make('div', { id: 'pad' }); for (const [text, name, code] of [['\u2191', 'Walk ahead', 'KeyW'], ['\u2193', 'Walk back', 'KeyS']]) { const b = make('button', { textContent: text }); b.setAttribute('aria-label', name); b.onpointerdown = () => held.add(code); b.onpointerup = b.onpointerleave = b.onpointercancel = () => held.delete(code); pad.append(b); }
   ui.main.append(pad);
 
@@ -262,9 +286,9 @@ async function start() {
     if (key === 'view') {
       const walk = state.view === 'walk'; document.body.classList.toggle('walk', walk); orbit.enabled = !walk;
       if (walk) { fromOrbit = [camera.position.clone(), orbit.target.clone()]; camera.fov = 65; stand(); } else { camera.fov = 50; if (fromOrbit) { camera.position.copy(fromOrbit[0]); orbit.target.copy(fromOrbit[1]); } else home(); orbit.update(); }
-      camera.updateProjectionMatrix();
+      camera.updateProjectionMatrix(); ui.set('measure', walk ? 'off' : 'on');
     }
-    if (key === 'overlay') { first = null; clear(pins); ui.say.textContent = hints[state.overlay]; }
+    if (key === 'overlay' || key === 'measure') { first = null; clear(pins); ui.say.textContent = state.measure === 'on' || ['curbs', 'network'].includes(state.overlay) ? hints[state.overlay] : state.view === 'walk' ? 'Walk with W A S D or the arrow keys, and drag to look around. Turn measuring on to click two points.' : 'Measuring is off.'; }
     if (key === 'overlay' || (['climb', 'corners'].includes(key) && state.overlay === 'network')) show();
     redraw();
   };
@@ -275,6 +299,7 @@ async function start() {
 
   // The panel
   ui.choose('view', 'View', [['orbit', 'From above'], ['walk', 'Walk, 1.6 m']]);
+  ui.choose('measure', 'Measure with two clicks', [['on', 'On'], ['off', 'Off']]);
   ui.choose('overlay', 'Show', [['none', 'Plain'], ['source', 'Measured?'], ['network', 'Robot network'], ['curbs', 'Curbs']]);
   ui.choose('climb', 'Curb the robot climbs', [[.08, '8 cm'], [.1, '10 cm']]);
   ui.choose('corners', 'Where it crosses streets', [['mapped', 'Corners with a ramp'], ['any', 'Any corner']]);
@@ -303,6 +328,12 @@ async function start() {
     look(eye, target) { camera.position.copy(put(eye[0], eye[1], eye[2])); orbit.target.copy(put(target[0], up(target[0], target[2]) + target[1], target[2])); orbit.update(); redraw(); },
     pixel(p) { const v = put(p[0], up(...p), p[1]).project(camera), b = ui.canvas.getBoundingClientRect(); return [b.left + (v.x + 1) / 2 * b.width, b.top + (1 - v.y) / 2 * b.height]; },
     curbs: () => meta.curbs.map(c => c.line).filter(l => l.length > 1).map(l => { const i = (l.length - 1) >> 1, a = l[i], b = l[i + 1]; return [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2]; }),
+    // For the page test: what is drawn, read from the shapes and the picture themselves.
+    drawn: under,
+    fold: on => { ui.aside.style.visibility = on ? 'hidden' : ''; },
+    picked: (px, py) => hit(px, py),
+    colours(points) { renderer.render(scene, camera); const gl = renderer.getContext(), r = renderer.getPixelRatio(), q = new Uint8Array(100); return points.map(([x, y]) => { gl.readPixels(Math.round(x * r) - 2, Math.round((ui.canvas.clientHeight - y) * r) - 2, 5, 5, gl.RGBA, gl.UNSIGNED_BYTE, q); return [0, 1, 2].map(k => { let s = 0; for (let i = k; i < 100; i += 4) s += q[i]; return s / 25; }); }); },
+    camera(eye, target) { camera.position.set(...eye); orbit.target.set(...target); orbit.enableDamping = false; orbit.update(); orbit.enableDamping = true; redraw(); return camera.position.toArray(); },
     walk: (ahead, seconds) => go(ahead, 0, seconds), eye: () => ({ x: camera.position.x + mid[0], z: camera.position.z + mid[1], above: camera.position.y - up(person.x, person.z) }),
     gpu: (() => { const gl = renderer.getContext(), e = gl.getExtension('WEBGL_debug_renderer_info'); return e ? gl.getParameter(e.UNMASKED_RENDERER_WEBGL) : 'unknown'; })(),
     // Draws every frame while the camera turns, and waits for the graphics card, so this is work done, not frames asked for.

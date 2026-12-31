@@ -283,6 +283,7 @@ def test_withheld_and_noise_points_are_dropped(tmp_path, fake_lidar):
 def test_flight_date_comes_from_the_points(tmp_path, fake_lidar):
     fetch.lidar(cache=tmp_path)
     assert fetch.flown(tmp_path) == "2021-04-14T00:29:50+00:00"
+    assert fetch.flown_there(tmp_path) == "2021-04-13T17:29:50-07:00"
 
 
 def test_lidar_file_with_missing_points_is_refused(tmp_path, fake_lidar):
