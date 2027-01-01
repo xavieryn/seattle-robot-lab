@@ -42,7 +42,7 @@ The picture is drawn only when something changed: call `world.redraw()`.
 
 ## A detail file
 
-In Python a part has `export(block)` -> `(facts, arrays)`, `limits(facts)` -> `[(id, title, text)]` and `CREDITS`. `block` has `g` (ground: `H, S, Q, M, x, z`), `buildings`, `trees`, `points` (n x 5: x, height, z, class, seconds). Facts are JSON. Arrays may be u1, u2, u4, i1, i2, i4 or f4.
+In Python a part has `export(block)` -> `(facts, arrays)`, `limits(facts)` -> `[(id, title, text)]` and `CREDITS`. `block` has `g` (ground: `H, S, Q, M, x, z`), `buildings`, `trees`, `points` (n x 5: x, z, elevation in metres above sea level, class, return number). Facts are JSON. Arrays may be u1, u2, u4, i1, i2, i4 or f4.
 `export.write_part(name, block, version)` writes one file with the stamp now in `web/data/meta.json`, so that one part can be tried without a full export. What is committed comes from `python -m seattle.export`.
 
 ## Rules
