@@ -158,7 +158,14 @@ try {
     check(Object.entries(truth.cases).every(([c, q]) => same(shares[c], q)), 'the page and Python agree on what can be climbed and where it gets, in every case', Object.values(shares).map(tell).join('; '));
     await run('lab.set("winterCase", "normal")'); const mixed = []; for (const q of truth.mixed) { await run(Object.entries(q.set).map(([k, v]) => `lab.set("${k}", ${JSON.stringify(v)})`).join(';')); mixed.push({ within: await run('lab.within()'), area: (await run('lab.reached()')).area }); }
     check(truth.mixed.every((q, k) => same(mixed[k], q)), 'and for other shares, depths, draws, curbs and corners', mixed.map(tell).join('; '));
-    await run(`lab.set("saltedSidewalks", .5); lab.set("seed", ${JSON.parse(readFileSync(join(web, "data/meta.json"), "utf8")).seasons.seed}); lab.set("robot.climb", .08); lab.set("robot.crossing", "mapped")`); await run('lab.set("saltedRoads", .5); lab.set("snowDepth", .02)');
+    await run(`lab.set("saltedSidewalks", .5); lab.set("seed", ${JSON.parse(readFileSync(join(web, "data/meta.json"), "utf8")).seasons.seed}); lab.set("robot.climb", .08); lab.set("robot.crossing", "mapped"); lab.set("robot.wheels", "mean")`); await run('lab.set("saltedRoads", .5); lab.set("snowDepth", .02)');
+    { // What the page must not claim
+      const seed = () => run('[...document.querySelectorAll("aside b")].map(l => l.textContent).find(t => /draw 83/.test(t))'), say = () => run('document.querySelector("#climbing").textContent'), near = () => run('document.querySelector("#snow small").textContent');
+      const usual = []; for (const c of ['low', 'normal', 'high']) { await run(`lab.set("winterCase", "${c}")`); usual.push(/usual/.test(await seed())); } check(`${usual}` === 'false,true,false', 'the draw is called a usual one only where it is', `${usual}`);
+      await run('lab.set("winterCase", "normal")'); const two = [await say(), await near()]; await run('lab.set("snowDepth", .03)'); const three = [await say(), await near()]; check(/any depth up to 2.5 cm gives the same/.test(two[0]) && /up to 2.5 cm/.test(two[1]) && !/any depth up to/.test(three[0]) && three[1] === '', 'beside the slider it says where depth changes nothing');
+      check(/0.05 less or more grip/.test(two[0]) && /no sign that ice is harmless/.test(two[0]), 'it says what hangs on the grip we guessed, and on taking the mean of six wheels');
+      await run('lab.set("snowDepth", 0)'); const bare = await run('(() => { const w = lab.world; for (let k = 0; k < w.S.length; k += 7) if (w.S[k] === 2 && !w.open[w.zone[k]] && w.lies(k) === 1) return [w.x0 + (k % w.n) * w.cell, w.z0 + (k / w.n | 0) * w.cell]; })()'); check(!!bare && /wet, no snow/.test(await say()) && !/salted, wet/.test(await say()), 'without snow nothing is called salted'); await run('lab.set("snowDepth", .02)');
+    }
     { // One source: the picture of the network, its text and the number in the panel
       to = await look('network'); const { area } = await run('lab.reached()'), said = await run('document.querySelector(".legend").textContent'), gets = await at(to, truth.gets), stuck = await at(to, truth.stuck);
       check(share(gets, c => c[1] > c[0] * 1.1) > .9 && share(stuck, c => c[0] > c[1] * 1.2) > .9, 'in winter the network view shows the winter network', `${percent(share(gets, c => c[1] > c[0] * 1.1))} and ${percent(share(stuck, c => c[0] > c[1] * 1.2))}`);
@@ -215,7 +222,7 @@ try {
   await run('lab.set("season", "winter")'); await shot('page-winter.png');
 
   // Frame rate: every frame drawn while the camera turns, waiting for the graphics card each time
-  const rate = async name => { const f = await run('lab.fps(3)'); check(f.mean >= 30 && f.mean < 2000 && !await run('lab.world.renderer.getContext().isContextLost()'), `frames per second, ${name}`, `${f.mean.toFixed(0)} on average, ${f.slowest5.toFixed(0)} in the slowest 5%`); };
+  const rate = async name => { const f = await run('lab.fps(3)'); check(f.mean >= 30 && f.slowest5 >= 30 && f.mean < 2000 && !await run('lab.world.renderer.getContext().isContextLost()'), `frames per second, ${name}`, `${f.mean.toFixed(0)} on average, ${f.slowest5.toFixed(0)} in the slowest 5%`); };
   await rate('orbit, 1440 x 900 at double density');
   await run('lab.set("season", "winter")'); await rate('winter'); await run('lab.set("season", "summer")'); await wait(200);
   // Walking, with the mouse and the keys only

@@ -7,7 +7,7 @@ export const ALLOWED = {
   season: one('summer', 'winter'), date: v => { const m = /^(\d\d)-(\d\d)$/.exec(v); return !!m && +m[2] >= 1 && +m[2] <= (DAYS[m[1] - 1] ?? 0); }, hour: v => number(0, 24)(v) && v < 24, clockSpeed: one(0, 1, 24, 72, 1440),
   weather: one('clear', 'overcast', 'rain', 'fog', 'snowfall'), changingWeather: one(true, false),
   snowDepth: number(0, .1), saltedSidewalks: number(0, 1), saltedRoads: number(0, 1), winterCase: one('low', 'normal', 'high'), seed: number(0, 99, true),
-  people: one('off', 'low', 'normal', 'busy'), cars: one('off', 'normal'), 'robot.climb': one(.08, .1), 'robot.payload': number(0, 10), 'robot.crossing': one('mapped', 'any'),
+  people: one('off', 'low', 'normal', 'busy'), cars: one('off', 'normal'), 'robot.climb': one(.08, .1), 'robot.payload': number(0, 10), 'robot.crossing': one('mapped', 'any'), 'robot.wheels': one('mean', 'worst'),
   camera: one('orbit', 'top', 'walk', 'robot'), overlay: one('none', 'source', 'network', 'curbs', 'grip'), measure: one('on', 'off'),
   buildings: one('illustrative', 'measured'), detail: one('low', 'high'), quality: one('low', 'high', 'auto'),
   'placed.start': v => v === null || spot(v), 'placed.goal': v => v === null || spot(v), 'placed.obstacles': v => Array.isArray(v) && v.length <= 50 && v.every(spot),

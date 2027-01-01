@@ -310,6 +310,27 @@ def test_slope_of_a_hill_is_found(slope):
     assert got.min() >= slope - 0.001 and got.max() <= slope + 2 * seasons.SLOPE_STEP  # rounded up
 
 
+@pytest.mark.parametrize("slope", [0.0511, 0.0533, 0.101])
+def test_slopes_are_rounded_up(slope):
+    """Between two steps the steeper one counts, so the robot is never sent up more than its grip allows."""
+    g, houses = street(slope)
+    got = np.median(seasons.lay(g, houses, []).slope[walk(g)]) * seasons.SLOPE_STEP
+    assert slope - 1e-6 <= got < slope + seasons.SLOPE_STEP
+
+
+def test_more_salt_can_lower_the_high_case(made):
+    """Ice is worse than fresh snow there, and lies on sidewalk only where salt was."""
+    climb = made[3]["high"].climb
+    assert climb["ice"].climb < climb["fresh snow"].climb
+    assert made[3]["low"].climb["ice"].climb < 0.06 and made[3]["low"].climb["salted, wet"].climb > made[3]["low"].climb["fresh snow"].climb
+
+
+@pytest.mark.parametrize("case, most", [(0, 1 / 60), (1, 0.025), (2, 0.05)])
+def test_up_to_some_depth_drag_is_that_of_packed_snow(case, most):
+    assert seasons.drag("fresh snow", case, 0.005) == seasons.drag("fresh snow", case, most) == 0.1
+    assert case == 2 or seasons.drag("fresh snow", case, most + 0.005) > 0.1
+
+
 def test_a_curb_is_not_a_slope():
     """Pavement beside a step, or road beside a curb, is as flat as it is."""
     g, houses = street()

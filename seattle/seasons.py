@@ -15,7 +15,7 @@ from scipy.ndimage import distance_transform_edt, gaussian_filter, label, unifor
 from seattle import things
 from seattle.ground import CELL, CURB, RAMP, ROAD, SIDEWALK
 
-CASES = "low", "normal", "high"  # low is worst for the robot: least grip, most drag, fewest fronts salted
+CASES = "low", "normal", "high"  # low has the least grip, the most drag and the fewest fronts salted
 SURFACES = DRY, WET, FRESH, PACKED, ICE, HIDDEN = range(6)
 NAMES = "dry concrete", "salted, wet", "fresh snow", "packed snow", "ice", "ice under snow"
 GRIP = {  # by case
@@ -30,6 +30,7 @@ SALTED = 0.3, 0.5, 0.75  # share of fronts, by case
 ROADS = 0.5  # share of the road area that is salted, whole streets at a time
 FIRST_STREET = "1ST AVE N"  # salted before the others, after arterials; the city marks none here
 DEPTH, DEEPEST = 0.02, 0.10  # metres of fresh snow
+GRIP_GUESS = 0.05  # the grip of fresh snow is a guess: results are also given for this much less and more
 BELLY = 0.06  # metres from the wheels' ground to the robot's belly
 SINK = 0.8  # of the depth, 1 - 100 / 500 kg/m3; what wheels leave behind is also how deep packed snow lies
 UNDER_EVERGREEN = 0.5  # of the snow is missing there
@@ -43,7 +44,7 @@ STEEP_ROOF = 45  # degrees; steeper holds no snow
 
 DRAPE_STEP, COVER_STEP = 0.001, 0.005  # of the two grids that depths come from
 SLOPE_STEP = 0.0025  # slopes are rounded up to this
-SEED = 83  # the draw on show: of 100, the one whose worst number is nearest to the middle, see reach.draws()
+SEED = 83  # the draw on show: in the normal case it is in the middle half of 100, see reach.draws() and reach.usual()
 WHEELBASE = 0.7  # metres, square over which a slope is taken: about the robot
 ASSUMPTIONS = Path(__file__).resolve().parent.parent / "docs" / "ASSUMPTIONS.md"
 
@@ -245,11 +246,11 @@ def drag(name, case, depth):
     return base
 
 
-def _limits(steepness, cases, depth):
-    """What each surface allows. steepness[v]: cells of sidewalk and ramp with slope v; cases: numbers of the grip and the drag case."""
+def _limits(steepness, cases, depth, more=0.0):
+    """What each surface allows. steepness[v]: cells of sidewalk and ramp with slope v; cases: numbers of the grip and the drag case; more: added to the grip of fresh snow."""
     out = {}
     for name in NAMES:
-        grip, pull = GRIP[name][cases[0]], drag(name, cases[1], depth)
+        grip, pull = GRIP[name][cases[0]] + more * (name == "fresh snow"), drag(name, cases[1], depth)
         # Pushing uphill by grip alone: grip * load across the slope >= weight along it + drag * the same load
         climb = round(grip - pull, 6)
         out[name] = Limit(grip, pull, climb, _share(steepness, climb))
@@ -266,10 +267,10 @@ def _steps(climb):
     return np.array([max(int(np.floor(climb[n].climb / SLOPE_STEP + 1e-6)), -1) for n in NAMES])
 
 
-def make(g, buildings, trees, name, case="normal", seed=SEED, plan=None, salted=None, roads=ROADS, depth=DEPTH, ice=True):
+def make(g, buildings, trees, name, case="normal", seed=SEED, plan=None, salted=None, roads=ROADS, depth=DEPTH, ice=True, more_grip=0.0):
     """The season on this ground. `salted` is a share of fronts, if not the one of the case; `roads` of road area; `depth` in metres.
 
-    Without `ice` there is none, to see how much rests on it. `plan` is lay() for the same ground, buildings, trees and seed, if it is there already.
+    Without `ice` there is none, to see how much rests on it. `more_grip` is added to the grip of fresh snow, for the same reason. `plan` is lay() for the same ground, buildings, trees and seed, if it is there already.
     """
     if (name not in ("summer", "winter") or case not in CASES or (salted is not None and not 0 <= salted <= 1)
             or not 0 <= roads <= 1 or not 0 <= depth <= DEEPEST):
@@ -279,7 +280,7 @@ def make(g, buildings, trees, name, case="normal", seed=SEED, plan=None, salted=
     plan = plan or lay(g, buildings, trees, seed)
     walk = np.isin(g.S, [SIDEWALK, RAMP])
     steepness = np.bincount(plan.slope[walk], minlength=256)
-    limits = _limits(steepness, (k, k), depth)
+    limits = _limits(steepness, (k, k), depth, more_grip)
     if name == "summer":
         only = {NAMES[DRY]: limits[NAMES[DRY]]}
         return Season(name, case, H.copy(), H.copy(), np.full_like(H, GRIP["dry concrete"][k]), np.zeros_like(H), no, no.copy(),

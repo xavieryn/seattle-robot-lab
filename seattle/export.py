@@ -415,7 +415,8 @@ def _snow(g, buildings, trees, plan, routes):
                    surfaces={k: dict(grip=v.grip, drag=v.drag, climb=v.climb, share=round(v.share, 4)) for k, v in s.climb.items()})
         if name == "winter":
             bare = seasons.make(g, buildings, trees, name, case, plan=plan, depth=depth, ice=False)
-            out |= dict(no_ice=get(bare), run_up=get(s, run_up=True), spread={k: [round(float(v), 4) for v in np.percentile(
+            off = [seasons.make(g, buildings, trees, name, case, plan=plan, depth=depth, more_grip=v) for v in (-seasons.GRIP_GUESS, seasons.GRIP_GUESS)]
+            out |= dict(no_ice=get(bare), run_up=get(s, run_up=True), worst=get(s, worst=True), worst_no_ice=get(bare, worst=True), grip_guess=[get(q) for q in off], spread={k: [round(float(v), 4) for v in np.percentile(
                 [q[k] for q in drawn[case][str(depth)]], (5, 50, 95))] for k in ("within", "connected", "salted")})
         return out
     zero = round(0.7 * seasons.DEEPEST / seasons.DRAPE_STEP)
@@ -435,7 +436,7 @@ def _snow(g, buildings, trees, plan, routes):
                 needs=plan.needs, fronts=plan.fronts, streets=plan.streets, rank=plan.rank, road_cells=plan.road_cells, seed=plan.seed,
                 draws=[dict(order=p.order, road_order=p.road_order, shift=p.shift) for p in luck], tile=seasons.ICE_TILE,
                 salted=seasons.SALTED, roads=seasons.ROADS, depth=seasons.DEPTH, deepest=seasons.DEEPEST,
-                ice_share=seasons.ICE_SHARE, sink=seasons.SINK, belly=seasons.BELLY, grip=seasons.GRIP, drag=seasons.DRAG,
+                ice_share=seasons.ICE_SHARE, grip_guess=seasons.GRIP_GUESS, usual={c: reach.usual(c) for c in seasons.CASES}, sink=seasons.SINK, belly=seasons.BELLY, grip=seasons.GRIP, drag=seasons.DRAG,
                 drag_depth=seasons.DRAG_DEPTH, summer=row("summer", "normal", 0), winter=winter, reach=way)
     return [change(((plan.drape / seasons.DRAPE_STEP).round() + zero)), change((plan.cover / seasons.COVER_STEP).round()),
             change(plan.zone), change(home), *(change(seasons._any(a)) for a in (plan.slope, plan.uphill, plan.freezes)), change(islands),
@@ -526,7 +527,7 @@ def limits(g, houses, plants, stable):
         *(item(q["id"], q["title"], *_told(q)) for q in seasons.assumptions()),
         item("weather", "Sky and weather are worked out or guessed",
              "Sun, moon and their hours are worked out for this place and date. Clouds, the places of single stars, how far one sees in fog, how bright the night is, "
-             "and how long rain takes to wet or dry the street and snow to build up are guesses. Rain falls through trees and roofs in the picture."),
+             "how bright a snowy day is, how dark wet pavement gets, and how long rain takes to wet or dry the street and snow to build up are guesses. Rain falls through trees and roofs in the picture."),
         item("weather_robot", "Weather changes grip, not sight",
              "Rain gives pavement the grip of wet concrete, and snow that of the winter tables. What rain, fog, dark or a low sun do to the robot's "
              "cameras and laser is not modelled yet. The robot's eye view is an illustration of what a small camera adds: grain, glare and drops, by our taste."),
@@ -653,8 +654,8 @@ if __name__ == "__main__":
     g, points = ground.build(), fetch.lidar()
     houses = things.buildings(fetch.layer("buildings"), points, g)
     plants = things.trees(fetch.layer("trees"), points, g, fetch.flown())
+    write(g, houses, plants)  # first: the stamp is of the ground as built, as in the tests
     g.manifest.update(things.summary(houses, plants))
     ground.save(g)
-    write(g, houses, plants)
     for f in sorted(OUT.iterdir()):
         print(f"{f.stat().st_size:>10,} {f.name}")

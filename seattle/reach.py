@@ -3,6 +3,7 @@
 The robot goes in 32 directions over blocks of 2 x 2 cells. Its wheels need grip to push it up and to keep it from sliding
 sideways at the same time, so a slope that is too steep to climb can still be crossed. Ice counts under the wheels that are on it.
 Every wheel is driven, carries the same load and uses all of its grip: motors, balance and the way it steers are not looked at.
+That grip is the mean of six wheels is an assumption. With `worst` no wheel has more than the one that has least: the other end of what is possible.
 """
 import json
 import os
@@ -104,22 +105,22 @@ def ways(g, plan):
     return Ways(ij * 2, of, after, slope[tuple(ij.T)], on.every, on.home, number[tuple((on.home // 2).T)], len(on.every) * CELL**2, crossings, slope, edge)
 
 
-def _under(grid, at, way):
-    """Mean of a grid under the wheels of robots at cells `at` that face `way` (south, east; length 1)."""
-    out = 0.0
+def _under(grid, at, way, worst=False):
+    """Mean, or the `worst`, which is the least, of a grid under the wheels of robots at cells `at` that face `way` (south, east; length 1)."""
+    out = []
     for ahead, beside in WHEELS:
         i = np.floor(at[..., 0] + (ahead * way[..., 0] + beside * way[..., 1]) / CELL + 0.5).astype(int)
         j = np.floor(at[..., 1] + (ahead * way[..., 1] - beside * way[..., 0]) / CELL + 0.5).astype(int)
-        out = out + grid[i.clip(0, grid.shape[0] - 1), j.clip(0, grid.shape[1] - 1)].astype(float)
-    return out / len(WHEELS)
+        out.append(grid[i.clip(0, grid.shape[0] - 1), j.clip(0, grid.shape[1] - 1)].astype(float))
+    return np.min(out, 0) if worst else sum(out) / len(WHEELS)
 
 
-def _needs(w, season):
+def _needs(w, season, worst):
     """For each direction and block: whether it holds, and by how much a run-up must help (infinite where it would slide)."""
     ok, lack = np.empty(w.next.shape, bool), np.empty(w.next.shape)
     for k in range(HALF):
         way = STEPS[k] / np.hypot(*STEPS[k])
-        grip, drag = _under(season.grip, w.cells, way), _under(season.drag, w.cells, way)
+        grip, drag = _under(season.grip, w.cells, way, worst), _under(season.drag, w.cells, way)
         along, side = w.lean @ way[::-1], w.lean @ (way * (1, -1))
         spare = np.sqrt(np.maximum(grip**2 - side**2, 0))
         for h, rise in ((k, along), (k + HALF, -along)):
@@ -148,7 +149,7 @@ def _run_ups(w, ok, lack):
     return np.concatenate(found)
 
 
-def _open(w, c, season):
+def _open(w, c, season, worst):
     """Whether the robot can take a crossing, both ways."""
     path = np.array(c.path)[:, ::-1]
     for p, q in zip(path[:-1], path[1:]):
@@ -158,27 +159,28 @@ def _open(w, c, season):
         way, n = (q - p) / far, int(np.ceil(far / (2 * CELL)))
         at = np.floor((p + ((np.arange(n) + 0.5) / n)[:, None] * (q - p) - w.edge) / CELL).astype(int)
         at = at.clip(0, np.array(season.grip.shape) - 1)
-        grip, drag, lean = _under(season.grip, at, way), _under(season.drag, at, way), w.slope[tuple((at // 2).T)]
+        grip, drag, lean = _under(season.grip, at, way, worst), _under(season.drag, at, way), w.slope[tuple((at // 2).T)]
         rise, side = lean @ way[::-1], lean @ (way * (1, -1))
         if not (holds(grip, drag, rise, side) & holds(grip, drag, -rise, side)).all():
             return False
     return True
 
 
-def reach(g, w, season, climb=0.08, any_corner=False, run_up=False):
+def reach(g, w, season, climb=0.08, any_corner=False, run_up=False, worst=False):
     """The largest piece of sidewalk that the robot can go all over and come back from.
 
     It climbs curbs of up to `climb` metres, and crosses at corners where the city has a ramp, or at `any_corner`.
     With `run_up` it also takes short steep spots on its speed, wherever good ground lies before and after them.
+    With `worst` the wheel with the least grip sets the grip of all six.
     """
     n = len(w.cells)
     if not n:
         return Reach(0.0, 0.0, w.total, w.walk, np.zeros(len(w.walk), bool), [])
-    ok, lack = _needs(w, season)
+    ok, lack = _needs(w, season, worst)
     good = (w.next >= 0) & ok
     good &= np.take_along_axis(ok, np.maximum(w.next, 0), 1)
     way, a = np.nonzero(good)
-    used = [c for c in w.crossings if c.curb <= climb and (c.mapped or any_corner) and _open(w, c, season)]
+    used = [c for c in w.crossings if c.curb <= climb and (c.mapped or any_corner) and _open(w, c, season, worst)]
     pairs = [np.column_stack([a, w.next[way, a]])] + [np.array([c.nodes, c.nodes[::-1]]) for c in used]
     runs = _run_ups(w, ok, lack) if run_up else np.empty((0, 4), int)
     a, b = np.concatenate(pairs + [runs[:, :2]]).T
@@ -205,6 +207,16 @@ def one_draw(g, plan, w, seed, depth, case="normal"):
 def draws():
     """What other draws of who salts and where ice lies would give: made by `python -m seattle.reach`, a test compares some."""
     return json.loads(DRAWS.read_text())
+
+
+def usual(case, seed=seasons.SEED):
+    """Whether a draw is in the middle half of the others in everything we show of this case, at every depth."""
+    for rows in draws()[case].values():
+        for key in rows[seed]:
+            all_ = np.array([r[key] for r in rows])
+            if (all_ < rows[seed][key]).mean() > 0.75 or (all_ > rows[seed][key]).mean() > 0.75:
+                return False
+    return True
 
 
 def _row(job):

@@ -313,6 +313,7 @@ def test_limits_are_told(g, real, written):
 @pytest.mark.network
 def test_every_file_has_the_same_stamp(g, real, written, tmp_path):
     stamp = json.loads((written / "meta.json").read_text())["version"]
+    assert json.loads((export.OUT / "meta.json").read_text())["version"] == stamp, "web/data is old: run python -m seattle.export"
     assert json.loads((written / "limits.json").read_text())["version"] == stamp and len(stamp) == export.STAMP
     for name in FILES - {"meta.json", "limits.json"}:
         assert gzip.decompress((written / name).read_bytes())[-export.STAMP:].decode() == stamp, name

@@ -2,12 +2,12 @@
 
 Every number we chose rather than measured on this block, with its source or the word "guess". The page reads the Winter part and shows it under "What is not real here"; `tests/test_seasons.py` checks that the values are the ones in the code.
 
-Low is the worst case for the robot: least grip, most drag, fewest fronts salted. A second agent opened the sources on 2026-12-31 (`research_notes/Seattle robot simulator/source_recheck.md`).
+Low has the least grip, the most drag and the fewest fronts salted. Less salt is not worse in every case: with the grip of the high case the robot climbs 40% in fresh snow, but only 20% on ice, and ice on sidewalk comes only where salt was. There more salt lowers the share of sidewalk it can climb a little, from 99.97% with none to 99.3% with all. A second agent opened the sources on 2026-12-31 (`research_notes/Seattle robot simulator/source_recheck.md`).
 
 ## Winter
 
 ### Grip is a choice, not a measurement
-No source covers a small rubber wheel at walking speed near 0 C. These are our picks from car tyres, shoe rubber and lab samples, which disagree. Summer uses one grip everywhere, grass included.
+No source covers a small rubber wheel at walking speed near 0 C. These are our picks from car tyres, shoe rubber and lab samples, which disagree. Summer uses one grip everywhere, grass included. The result for 5 cm hangs on the grip of fresh snow, so the page also shows it with 0.05 less and more. That range is about this guess; the "9 in 10" range beside it is about luck only.
 
 | What | Low | Normal | High | Basis |
 |---|---|---|---|---|
@@ -18,7 +18,7 @@ No source covers a small rubber wheel at walking speed near 0 C. These are our p
 | Grip, ice | 0.05 | 0.1 | 0.2 | rubber on ice near 0 C ([Aalborg](https://vbn.aau.dk/ws/files/505520545/1_s2.0_S0301679X22006351_main.pdf)), boots 0.08 to 0.20 ([bench test](https://pmc.ncbi.nlm.nih.gov/articles/PMC4917907)) |
 
 ### Snow probably holds the robot back more than here
-Drag is a share of the load on each wheel, on every wheel. It was measured on a robot with wheels twice as large as ours, and small wheels drag more. In fresh snow it grows in step with the depth, because wheels then sink deeper, but it is never less than on packed snow. That rule is ours. The steepest slope the robot can climb is grip minus drag: by grip alone, without its motors, its balance or a run-up.
+Drag is a share of the load on each wheel, on every wheel. It was measured on a robot with wheels twice as large as ours, and small wheels drag more. In fresh snow it grows in step with the depth, because wheels then sink deeper, but it is never less than on packed snow. That rule is ours, and it means that a little snow counts the same as a little more: in the normal case nothing changes from the first snow to 2.5 cm, in the high case to 5 cm, in the low case to 1.7 cm. So the result for 2 cm is as much one for 0.5 cm. The steepest slope the robot can climb is grip minus drag: by grip alone, without its motors, its balance or a run-up.
 
 | What | Low | Normal | High | Basis |
 |---|---|---|---|---|
@@ -28,7 +28,7 @@ Drag is a share of the load on each wheel, on every wheel. It was measured on a 
 | Drag, ice | 0 | 0 | 0 | guess: small beside the others |
 
 ### What is salted is a guess
-We found no survey for Seattle. A front is the sidewalk nearest one building; it is salted as a whole or not at all, and chance picks which. The page shows one draw of a hundred, a usual one, and how much the others differ. A ramp is salted only if the two fronts nearest to it on its sidewalk are. Roads are salted a whole street at a time: arterials first, but the city marks none here, so 1st Ave N comes first and chance orders the others. Salted ground is wet and bare, without slush.
+We found no survey for Seattle. A front is the sidewalk nearest one building; it is salted as a whole or not at all, and chance picks which. The page shows one draw of a hundred and how much the others differ. In the normal case it is a usual one. In the low case it gets further than 91 of 100, and in the high case it has more salted than 98. A ramp is salted only if the two fronts nearest to it on its sidewalk are. Roads are salted a whole street at a time: arterials first, but the city marks none here, so 1st Ave N comes first and chance orders the others. Salted ground is wet and bare, without slush.
 
 | What | Low | Normal | High | Basis |
 |---|---|---|---|---|
@@ -44,7 +44,7 @@ Ice lies in patches about half a metre wide, on salted sidewalk and in gutters, 
 | Gutter width | 0.4 | 0.4 | 0.4 | guess, metres |
 
 ### Where the robot gets is worked out from grip alone
-It goes in 32 directions. Its wheels need grip to push it up and to keep it from sliding sideways, both at once: the root of (rise plus drag) squared plus (lean) squared may not exceed grip. So it may cross a slope, or zigzag up one, that it cannot climb straight. Grip and drag are the mean under its six wheels, so ice counts only under the wheels that are on it. A place counts if the robot gets there and back. Every wheel is driven, carries the same load and uses all of its grip; motors, balance and turning are not looked at. With a run-up it also takes short steep spots on its speed.
+It goes in 32 directions. Its wheels need grip to push it up and to keep it from sliding sideways, both at once: the root of (rise plus drag) squared plus (lean) squared may not exceed grip. So it may cross a slope, or zigzag up one, that it cannot climb straight. Grip and drag are the mean under its six wheels, so ice counts only under the wheels that are on it, and a patch of ice hardly matters. That follows from taking the mean, which assumes that the other wheels make up for the one that slips: it is not evidence that ice is harmless. The setting "Grip of six wheels" shows the other end, where the wheel with the least grip sets it for all; the truth is in between. A place counts if the robot gets there and back. Every wheel is driven, carries the same load and uses all of its grip; motors, balance and turning are not looked at. With a run-up it also takes short steep spots on its speed.
 
 | What | Low | Normal | High | Basis |
 |---|---|---|---|---|

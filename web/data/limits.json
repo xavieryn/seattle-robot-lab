@@ -1,5 +1,5 @@
 {
- "version": "bc5ef47cdd7d3ed7",
+ "version": "04c9a22a33a92f8f",
  "items": [
   {
    "id": "curbs",
@@ -67,7 +67,7 @@
   {
    "id": "winter_grip_is_a_choice_not_a_measurement",
    "title": "Grip is a choice, not a measurement",
-   "text": "No source covers a small rubber wheel at walking speed near 0 C. These are our picks from car tyres, shoe rubber and lab samples, which disagree. Summer uses one grip everywhere, grass included. Grip, dry concrete: 0.8. Basis: guess by Elm Street Lab, \"tuned so that it climbs what a real one does\". Grip, salted, wet: 0.6 (low case 0.4, high case 0.7). Basis: wet concrete, car tyres 0.45 to 0.75 (Marks); the low value is our margin, a guess; slush left by salt is not modelled. Grip, fresh snow: 0.25 (low case 0.2, high case 0.5). Basis: car tyres 0.10 to 0.25 (Cenek), lab rubber at -10 C 0.55 to 0.74 (Edinburgh thesis). Grip, packed snow: 0.3 (low case 0.2, high case 0.45). Basis: car tyres 0.30 to 0.55 (Marks), a robot on a groomed skiway 0.46 (Cool Robot). Grip, ice: 0.1 (low case 0.05, high case 0.2). Basis: rubber on ice near 0 C (Aalborg), boots 0.08 to 0.20 (bench test).",
+   "text": "No source covers a small rubber wheel at walking speed near 0 C. These are our picks from car tyres, shoe rubber and lab samples, which disagree. Summer uses one grip everywhere, grass included. The result for 5 cm hangs on the grip of fresh snow, so the page also shows it with 0.05 less and more. That range is about this guess; the \"9 in 10\" range beside it is about luck only. Grip, dry concrete: 0.8. Basis: guess by Elm Street Lab, \"tuned so that it climbs what a real one does\". Grip, salted, wet: 0.6 (low case 0.4, high case 0.7). Basis: wet concrete, car tyres 0.45 to 0.75 (Marks); the low value is our margin, a guess; slush left by salt is not modelled. Grip, fresh snow: 0.25 (low case 0.2, high case 0.5). Basis: car tyres 0.10 to 0.25 (Cenek), lab rubber at -10 C 0.55 to 0.74 (Edinburgh thesis). Grip, packed snow: 0.3 (low case 0.2, high case 0.45). Basis: car tyres 0.30 to 0.55 (Marks), a robot on a groomed skiway 0.46 (Cool Robot). Grip, ice: 0.1 (low case 0.05, high case 0.2). Basis: rubber on ice near 0 C (Aalborg), boots 0.08 to 0.20 (bench test).",
    "links": [
     {
      "name": "Elm Street Lab",
@@ -102,7 +102,7 @@
   {
    "id": "winter_snow_probably_holds_the_robot_back_more_than_here",
    "title": "Snow probably holds the robot back more than here",
-   "text": "Drag is a share of the load on each wheel, on every wheel. It was measured on a robot with wheels twice as large as ours, and small wheels drag more. In fresh snow it grows in step with the depth, because wheels then sink deeper, but it is never less than on packed snow. That rule is ours. The steepest slope the robot can climb is grip minus drag: by grip alone, without its motors, its balance or a run-up. Drag, fresh snow of 5 cm: 0.2 (low case 0.3, high case 0.1). Basis: 0.21 for a whole robot on 0.51 m wheels that sank 5.6 cm (Cool Robot); the range is a guess, and so is scaling it to other depths. Drag, packed snow: 0.1. Basis: 0.09 to 0.11 on a groomed skiway (Cool Robot). Drag, salted, wet: 0. Basis: guess: small beside the others. Drag, ice: 0. Basis: guess: small beside the others.",
+   "text": "Drag is a share of the load on each wheel, on every wheel. It was measured on a robot with wheels twice as large as ours, and small wheels drag more. In fresh snow it grows in step with the depth, because wheels then sink deeper, but it is never less than on packed snow. That rule is ours, and it means that a little snow counts the same as a little more: in the normal case nothing changes from the first snow to 2.5 cm, in the high case to 5 cm, in the low case to 1.7 cm. So the result for 2 cm is as much one for 0.5 cm. The steepest slope the robot can climb is grip minus drag: by grip alone, without its motors, its balance or a run-up. Drag, fresh snow of 5 cm: 0.2 (low case 0.3, high case 0.1). Basis: 0.21 for a whole robot on 0.51 m wheels that sank 5.6 cm (Cool Robot); the range is a guess, and so is scaling it to other depths. Drag, packed snow: 0.1. Basis: 0.09 to 0.11 on a groomed skiway (Cool Robot). Drag, salted, wet: 0. Basis: guess: small beside the others. Drag, ice: 0. Basis: guess: small beside the others.",
    "links": [
     {
      "name": "Cool Robot",
@@ -113,7 +113,7 @@
   {
    "id": "winter_what_is_salted_is_a_guess",
    "title": "What is salted is a guess",
-   "text": "We found no survey for Seattle. A front is the sidewalk nearest one building; it is salted as a whole or not at all, and chance picks which. The page shows one draw of a hundred, a usual one, and how much the others differ. A ramp is salted only if the two fronts nearest to it on its sidewalk are. Roads are salted a whole street at a time: arterials first, but the city marks none here, so 1st Ave N comes first and chance orders the others. Salted ground is wet and bare, without slush. Fronts salted: 50% (low case 30%, high case 75%). Basis: guess; Regina, a city used to snow, reports 86.6% of sidewalks cleared without saying how it was counted (Global News). Roads salted: 50%. Basis: guess, share of road area; whole streets, so the real share is the nearest possible.",
+   "text": "We found no survey for Seattle. A front is the sidewalk nearest one building; it is salted as a whole or not at all, and chance picks which. The page shows one draw of a hundred and how much the others differ. In the normal case it is a usual one. In the low case it gets further than 91 of 100, and in the high case it has more salted than 98. A ramp is salted only if the two fronts nearest to it on its sidewalk are. Roads are salted a whole street at a time: arterials first, but the city marks none here, so 1st Ave N comes first and chance orders the others. Salted ground is wet and bare, without slush. Fronts salted: 50% (low case 30%, high case 75%). Basis: guess; Regina, a city used to snow, reports 86.6% of sidewalks cleared without saying how it was counted (Global News). Roads salted: 50%. Basis: guess, share of road area; whole streets, so the real share is the nearest possible.",
    "links": [
     {
      "name": "Global News",
@@ -130,7 +130,7 @@
   {
    "id": "winter_where_the_robot_gets_is_worked_out_from_grip_alone",
    "title": "Where the robot gets is worked out from grip alone",
-   "text": "It goes in 32 directions. Its wheels need grip to push it up and to keep it from sliding sideways, both at once: the root of (rise plus drag) squared plus (lean) squared may not exceed grip. So it may cross a slope, or zigzag up one, that it cannot climb straight. Grip and drag are the mean under its six wheels, so ice counts only under the wheels that are on it. A place counts if the robot gets there and back. Every wheel is driven, carries the same load and uses all of its grip; motors, balance and turning are not looked at. With a run-up it also takes short steep spots on its speed. Wheels from the middle: 0.25. Basis: guess, metres ahead and beside; no real robot's were found. Speed of a run-up: 1.5. Basis: guess, metres a second; Starship gives about 1.8 at most. Longest spot with a run-up: 2. Basis: guess, metres.",
+   "text": "It goes in 32 directions. Its wheels need grip to push it up and to keep it from sliding sideways, both at once: the root of (rise plus drag) squared plus (lean) squared may not exceed grip. So it may cross a slope, or zigzag up one, that it cannot climb straight. Grip and drag are the mean under its six wheels, so ice counts only under the wheels that are on it, and a patch of ice hardly matters. That follows from taking the mean, which assumes that the other wheels make up for the one that slips: it is not evidence that ice is harmless. The setting \"Grip of six wheels\" shows the other end, where the wheel with the least grip sets it for all; the truth is in between. A place counts if the robot gets there and back. Every wheel is driven, carries the same load and uses all of its grip; motors, balance and turning are not looked at. With a run-up it also takes short steep spots on its speed. Wheels from the middle: 0.25. Basis: guess, metres ahead and beside; no real robot's were found. Speed of a run-up: 1.5. Basis: guess, metres a second; Starship gives about 1.8 at most. Longest spot with a run-up: 2. Basis: guess, metres.",
    "links": [
     {
      "name": "Starship",
@@ -160,7 +160,7 @@
   {
    "id": "weather",
    "title": "Sky and weather are worked out or guessed",
-   "text": "Sun, moon and their hours are worked out for this place and date. Clouds, the places of single stars, how far one sees in fog, how bright the night is, and how long rain takes to wet or dry the street and snow to build up are guesses. Rain falls through trees and roofs in the picture.",
+   "text": "Sun, moon and their hours are worked out for this place and date. Clouds, the places of single stars, how far one sees in fog, how bright the night is, how bright a snowy day is, how dark wet pavement gets, and how long rain takes to wet or dry the street and snow to build up are guesses. Rain falls through trees and roofs in the picture.",
    "links": []
   },
   {

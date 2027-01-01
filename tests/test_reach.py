@@ -145,6 +145,39 @@ def test_a_street_is_crossed_where_the_road_lets_it():
     assert get(hilly).share == pytest.approx(0.5, abs=0.03) and not get(hilly).crossings  # snow on the road: it climbs 5%
     assert get(hilly, glass, dry=True).share > 0.97  # ice: grip 0.1 still holds 8%
     assert get(block(0.12), glass, dry=True).share == pytest.approx(0.5, abs=0.03)
+    spot = np.broadcast_to(abs(g.z[:, None] - 10) < 0.15, g.S.shape)  # under two wheels of six
+    assert get(block(0.12), spot, dry=True).share > 0.97
+    assert get(block(0.12), spot, dry=True, worst=True).share == pytest.approx(0.5, abs=0.03)
+
+
+@pytest.mark.parametrize("tilt", [0.08, -0.08])
+def test_a_crossing_must_work_both_ways(tilt):
+    """A road that only falls from one side to the other: in snow it gets down 8%, not back up."""
+    g = block()
+    g.H[:] = (100 + tilt * np.clip(g.z - 8, 0, 8))[:, None]
+    assert get(g, dry=True).share > 0.97 and len(get(g, dry=True).crossings) == 1
+    assert get(g).share == pytest.approx(0.5, abs=0.03) and not get(g).crossings
+
+
+@pytest.mark.parametrize("way", [(0.0, 1.0), (1.0, 0.0), (0.6, 0.8)])
+def test_where_the_wheels_stand(way):
+    """Three pairs, 0.25 m to each side, 0.25 m apart along the way it faces."""
+    at, found = np.array([[40, 40]]), set()
+    want = {(round(40 + (a * way[0] + b * way[1]) / C), round(40 + (a * way[1] - b * way[0]) / C)) for a in (0.25, 0, -0.25) for b in (0.25, -0.25)}
+    for k in itertools.product(range(30, 51), repeat=2):
+        grid = np.zeros((81, 81))
+        grid[k] = 1
+        if reach._under(grid, at, np.array(way))[0]:
+            found.add(k)
+    assert found == want and len(want) == 6
+
+
+def test_the_worst_wheel_can_set_the_grip():
+    """The patch that six wheels cross together stops a robot whose grip is that of its worst wheel."""
+    g = strip(hill(0.15, 0, 24), wide=0.8)
+    patch = (abs(g.x[None] - 12) < 0.15) & (g.z[:, None] > 0)
+    assert get(g, patch, dry=True).share > 0.98 and get(g, patch, dry=True, worst=True).share < 0.55
+    assert get(g, dry=True, worst=True).share > 0.98
 
 
 def test_settings_of_curbs_and_corners_are_followed():
@@ -188,14 +221,21 @@ def test_road_matters_on_the_block(g, winter, routes):
 
 
 @pytest.mark.network
-def test_recorded_draws_are_current(g, winter, routes):
-    """draws.json was made with this ground and these rules, and the draw on show is a usual one."""
+@pytest.mark.parametrize("case", seasons.CASES)
+def test_recorded_draws_are_current(g, winter, routes, case):
+    """draws.json was made with this ground and these rules."""
     rows = reach.draws()
     assert len(rows["seeds"]) >= 100
-    for seed in (seasons.SEED, 17, 63):
-        for depth in ("0.02", "0.05"):
-            got = reach.one_draw(g, winter[0], routes, seed, float(depth))
-            assert got == pytest.approx(rows["normal"][depth][seed], abs=1e-3), (seed, depth)
-    for depth, key in itertools.product(("0.02", "0.05"), ("within", "connected")):
-        all_ = np.array([r[key] for r in rows["normal"][depth]])
-        assert 0.25 < (all_ < all_[seasons.SEED]).mean() < 0.75, (depth, key)  # in the middle half
+    for seed, depth in itertools.product((seasons.SEED, 17, 63) if case == "normal" else (seasons.SEED, 41), ("0.02", "0.05")):
+        got = reach.one_draw(g, winter[0], routes, seed, float(depth), case)
+        assert got == pytest.approx(rows[case][depth][seed], abs=1e-3), (seed, depth)
+
+
+def test_the_draw_on_show_is_usual_in_the_normal_case_only():
+    assert [reach.usual(c) for c in seasons.CASES] == [False, True, False]
+    assert reach.usual("low", 41)  # a draw can be usual there
+
+
+def test_speed_of_a_run_up():
+    """Half of 1.5 m/s squared over 9.81 m/s2."""
+    assert reach.RISE == pytest.approx(0.1147, abs=1e-4)
