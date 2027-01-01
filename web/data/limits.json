@@ -1,12 +1,6 @@
 {
- "version": "cd86faeaa28fb190",
+ "version": "bc5ef47cdd7d3ed7",
  "items": [
-  {
-   "id": "facades",
-   "title": "No windows, doors or real colours",
-   "text": "No facade was measured. Walls are plain on purpose, and their colour is ours.",
-   "links": []
-  },
   {
    "id": "curbs",
    "title": "Most curb heights are estimates",
@@ -47,14 +41,14 @@
   },
   {
    "id": "roofs",
-   "title": "Roofs are 1 m squares",
+   "title": "Roof heights are 1 m squares",
    "text": "Roof heights come from LiDAR in 1 m squares; 418 of 9969 had no points and copy a neighbour. In the drawing, 247 cells more take the height of the roof beside them, most of them along walls where the city outline is a little off. Buildings end at the edge of the block.",
    "links": []
   },
   {
    "id": "crowns",
    "title": "Tree crowns are mostly estimates",
-   "text": "58 of 69 crown widths are estimates, from a fit to small trees that stand alone or from the least LiDAR saw. Big crowns are probably too small. The survey was flown in mid-April, when leaves were thin. The shape of trunks, branches and leaves is ours.",
+   "text": "58 of 69 crown widths are estimates: from trunk and height, by sizes of park trees in Portland, from a fit to trees here, or the least LiDAR saw. On the 11 crowns that were measured the first rule is 1 m off on average, at best a hint for the others. The survey was flown in mid-April, when leaves were thin. The shape of trunks, branches and leaves is ours.",
    "links": []
   },
   {
@@ -67,7 +61,7 @@
   {
    "id": "missing",
    "title": "Not here yet",
-   "text": "Poles, wires, signs, hedges, parked cars, road paint, people and the robot itself.",
+   "text": "Parked cars, people and the robot itself. The city has no record of road paint here, so none is drawn.",
    "links": []
   },
   {
@@ -164,9 +158,123 @@
    ]
   },
   {
+   "id": "weather",
+   "title": "Sky and weather are worked out or guessed",
+   "text": "Sun, moon and their hours are worked out for this place and date. Clouds, the places of single stars, how far one sees in fog, how bright the night is, and how long rain takes to wet or dry the street and snow to build up are guesses. Rain falls through trees and roofs in the picture.",
+   "links": []
+  },
+  {
+   "id": "weather_robot",
+   "title": "Weather changes grip, not sight",
+   "text": "Rain gives pavement the grip of wet concrete, and snow that of the winter tables. What rain, fog, dark or a low sun do to the robot's cameras and laser is not modelled yet. The robot's eye view is an illustration of what a small camera adds: grain, glare and drops, by our taste.",
+   "links": []
+  },
+  {
+   "id": "wear",
+   "title": "Wear, joints and puddles are ours",
+   "text": "Cracks, patches, oil, leaves, sidewalk joints and blades of grass are illustrative, and go with Buildings: Measured only or low detail. Puddles stand where our measured ground has a dip that would hold water, which is an estimate: nobody saw them.",
+   "links": []
+  },
+  {
    "id": "not_a_test",
    "title": "This is a practice block",
    "text": "It was used to build the method, so nothing here is a test result or a safety claim about a real sidewalk.",
+   "links": []
+  },
+  {
+   "id": "looks",
+   "title": "Windows, doors, colours and wall materials are illustrative, not measured",
+   "text": "No facade was measured. Windows, doors, steps, hoods, trim, foundations, eaves, brick, siding and stucco are chosen by a rule from each building's size, height and roof, the same each time. Lights in windows are made up too. Outline and heights are measured. Set Buildings to Measured to see only those.",
+   "links": []
+  },
+  {
+   "id": "storeys",
+   "title": "Storeys are estimated from height",
+   "text": "The number of storeys is the eave height divided by about 3 m. Nobody counted them.",
+   "links": []
+  },
+  {
+   "id": "drawn_roofs",
+   "title": "Roofs are drawn with straight edges",
+   "text": "Roofs follow the 1 m laser grid as flat planes. Half of the 7417 cells are within 0.06 m of it, 92% within 0.5 m, 95% within 0.8 m; the worst are at steps, where a wall moved by up to a cell or so. Chimneys and vents stand only where laser points show a narrow spike; their shape is a plain box.",
+   "links": []
+  },
+  {
+   "id": "house_numbers",
+   "title": "House numbers are real, their place by the door is not",
+   "text": "31 numbers from the city's address points are shown, where a point belongs to one building clearly. Other doors have none.",
+   "links": []
+  },
+  {
+   "id": "objects-poles",
+   "title": "Poles: recorded, corrected by the laser",
+   "text": "18 utility poles are on the city's list. The laser shows the place of 15 (up to 4.1 m from the record) and the top of 18. The recorded height is the length of the pole with the part in the ground: tops stand 2.2 m lower, so they are drawn where the laser saw them. 13 have a street light; the laser shows the arm of 11, the others are illustrative. The width of 12 crossarms is measured. Wood, insulators, lamp shape, colour of the light and the other crossarms are illustrative. 3 poles stand in the road by our grid.",
+   "links": []
+  },
+  {
+   "id": "objects-wires",
+   "title": "Wires: some measured, some not",
+   "text": "Drawn along the city's overhead lines; 4 underground ones are left out. 18 of 57 wires were seen by the laser and hang as it saw them. The others are illustrative: number of wires, height on the pole and sag, which is borrowed from the measured ones. Wires to houses are on no record we use.",
+   "links": []
+  },
+  {
+   "id": "objects-signs",
+   "title": "Signs: real text, our artwork",
+   "text": "115 signs on 68 supports, with text, side and place from the city. The artwork is ours and plain. Not recorded, so illustrative: height above the ground, order on the post, and the size of 26 signs and of street names. 2 supports are moved to the utility pole they hang on, up to 2.92 m; 6 more are recorded on a pole that is not near, and get a wood post. 7 supports stand in the road by our grid. Where a record gives only part of the text, only that part is shown.",
+   "links": []
+  },
+  {
+   "id": "objects-steps",
+   "title": "Steps and walls",
+   "text": "The Warren Avenue stairway has 42 steps and 3 landings on record. Their places are fitted to the laser points, 7 cm apart on average: that shows the slope and the long middle landing, not each single step. They are drawn 9 cm higher than our smooth ground, which would else show through. The width is estimated, and the handrail, on the side OpenStreetMap gives, is illustrative. Wall RTW-127: recorded 0.61 to 2.44 m high, our ground rises 0.65 m (at most 1.07); the face is drawn where the ground rises, 1.48 m from the record. Wall RTW-128: recorded 0.61 to 2.13 m high, our ground rises 0.93 m (at most 1.57); the face is drawn where the ground rises, 0.77 m from the record. The laser has few points on walls, so the true face may be steeper and higher than our ground. One private wall has no height on record and no step in our ground, and is not drawn.",
+   "links": []
+  },
+  {
+   "id": "objects-drains",
+   "title": "Drains",
+   "text": "18 catch basins and inlets at their recorded place, 8 of the 13 public ones within 1 m of our gutter; those are drawn whole in the gutter, up to 0.4 m from the record. Size and pattern of the grates are illustrative.",
+   "links": []
+  },
+  {
+   "id": "objects-osm",
+   "title": "From OpenStreetMap",
+   "text": "\u00a9 OpenStreetMap contributors, ODbL. 1 fire hydrant and 5 curbs with tactile paving; shape and colour are illustrative. Its 20 crossings here have no markings.",
+   "links": []
+  },
+  {
+   "id": "objects-none",
+   "title": "What no record has",
+   "text": "The city records no lane lines, stop bars, symbols, marked crosswalks, bike racks, litter cans or benches on this block, so none are drawn. Some may be there.",
+   "links": []
+  },
+  {
+   "id": "yard-trees",
+   "title": "Yard trees",
+   "text": "91 trees that are not on the city's list are drawn where the laser saw a crown of 3 m or higher. Place, height and the outline of the crown are measured, in cells of 0.5 m; where one crown ends and the next begins is our rule. The kind is guessed: 52 are drawn as evergreen because their crown hid the ground. That guess is weak: on the city's list it finds 9 of 13 evergreens and wrongly picks 12 of 46 other trees. Trunks, branches and leaves are made up. 38 of the 91 stand where the city's surface map says trees or scrub; the city's larger tree list has 0 of them. Nobody checked them on the ground.",
+   "links": []
+  },
+  {
+   "id": "low-plants",
+   "title": "Hedges and bushes",
+   "text": "172 low plants (1742 m2): the shape is measured, the kind is guessed. Up to 2.5 m high, or 3 m where nothing is above. Some may be fences, steps or things left in a yard. Where the ground itself is estimated their height is less sure: 58% of the cells stand on measured ground. Smooth things and all low things on drives and parking lots are left out, because parked cars look like that.",
+   "links": []
+  },
+  {
+   "id": "low-lines",
+   "title": "Low things of unknown kind",
+   "text": "17 thin straight lines of laser points, 0.3 to 3 m high, are drawn as plain panels. They may be fences, walls or clipped hedges; the points cannot tell. Their thickness is made up.",
+   "links": []
+  },
+  {
+   "id": "crowns-beyond",
+   "title": "Crowns wider than drawn",
+   "text": "Around 47 of the city's trees the laser saw 534 m2 of crown outside the width drawn for the tree, or a crown that touches it. It is drawn where it was seen; which tree it belongs to is not known.",
+   "links": []
+  },
+  {
+   "id": "plants-april",
+   "title": "Leaves in April",
+   "text": "The laser flew in mid-April, when leaves were thin: plants and crowns may be larger in summer, and some were missed.",
    "links": []
   }
  ]

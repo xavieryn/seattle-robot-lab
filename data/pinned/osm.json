@@ -1,0 +1,564 @@
+{
+ "notice": "Contains information from OpenStreetMap, © OpenStreetMap contributors, made available under the Open Database License (ODbL) 1.0. https://www.openstreetmap.org/copyright",
+ "url": "https://overpass-api.de/api/interpreter",
+ "query": "[out:json][timeout:60][bbox:47.6266006,-122.3558305,47.6283994,-122.3531695];(nw[\"amenity\"~\"^(bench|bicycle_parking|post_box|waste_basket)$\"];nw[\"barrier\"~\"^(bollard|fence|gate|handrail|hedge|kerb|retaining_wall|wall)$\"];nw[\"emergency\"~\"^(fire_hydrant)$\"];nw[\"highway\"~\"^(bus_stop|crossing|steps|stop|street_lamp|traffic_signals)$\"];nw[\"man_made\"~\"^(manhole|street_cabinet)$\"];nw[\"power\"~\"^(pole)$\"];);out body geom;",
+ "time": "2027-01-01T00:37:52+00:00",
+ "data_of": "2027-01-01T00:36:20Z",
+ "count": 49,
+ "elements": [
+  {
+   "type": "node",
+   "id": 9836770087,
+   "lat": 47.627124,
+   "lon": -122.35538,
+   "tags": {
+    "crossing": "unmarked",
+    "crossing:island": "no",
+    "crossing:markings": "no",
+    "highway": "crossing",
+    "tactile_paving": "no"
+   }
+  },
+  {
+   "type": "node",
+   "id": 9836770093,
+   "lat": 47.627985,
+   "lon": -122.3540068,
+   "tags": {
+    "crossing": "unmarked",
+    "crossing:markings": "no",
+    "highway": "crossing"
+   }
+  },
+  {
+   "type": "node",
+   "id": 10155242001,
+   "lat": 47.6281245,
+   "lon": -122.3541397,
+   "tags": {
+    "crossing": "unmarked",
+    "crossing:markings": "no",
+    "highway": "crossing"
+   }
+  },
+  {
+   "type": "node",
+   "id": 10155242006,
+   "lat": 47.6281063,
+   "lon": -122.3541437,
+   "tags": {
+    "barrier": "kerb",
+    "kerb": "raised"
+   }
+  },
+  {
+   "type": "node",
+   "id": 10554039290,
+   "lat": 47.6271558,
+   "lon": -122.3552929,
+   "tags": {
+    "barrier": "kerb",
+    "kerb": "raised",
+    "tactile_paving": "no"
+   }
+  },
+  {
+   "type": "node",
+   "id": 10554039291,
+   "lat": 47.62723,
+   "lon": -122.3553115,
+   "tags": {
+    "barrier": "kerb",
+    "kerb": "raised",
+    "tactile_paving": "no"
+   }
+  },
+  {
+   "type": "node",
+   "id": 10554039293,
+   "lat": 47.6272585,
+   "lon": -122.355344,
+   "tags": {
+    "barrier": "kerb",
+    "kerb": "raised",
+    "tactile_paving": "no"
+   }
+  },
+  {
+   "type": "node",
+   "id": 10554039294,
+   "lat": 47.6272594,
+   "lon": -122.3554425,
+   "tags": {
+    "barrier": "kerb",
+    "kerb": "raised",
+    "tactile_paving": "no"
+   }
+  },
+  {
+   "type": "node",
+   "id": 10554039295,
+   "lat": 47.6271564,
+   "lon": -122.3555013,
+   "tags": {
+    "barrier": "kerb",
+    "kerb": "lowered",
+    "tactile_paving": "no"
+   }
+  },
+  {
+   "type": "node",
+   "id": 10554039297,
+   "lat": 47.6272317,
+   "lon": -122.3554785,
+   "tags": {
+    "barrier": "kerb",
+    "kerb": "lowered",
+    "tactile_paving": "no"
+   }
+  },
+  {
+   "type": "node",
+   "id": 10554039299,
+   "lat": 47.6280199,
+   "lon": -122.3554529,
+   "tags": {
+    "barrier": "kerb",
+    "kerb": "lowered"
+   }
+  },
+  {
+   "type": "node",
+   "id": 10554039301,
+   "lat": 47.6271237,
+   "lon": -122.3553583,
+   "tags": {
+    "barrier": "kerb",
+    "kerb": "raised",
+    "tactile_paving": "no"
+   }
+  },
+  {
+   "type": "node",
+   "id": 10554039302,
+   "lat": 47.6271245,
+   "lon": -122.3554357,
+   "tags": {
+    "barrier": "kerb",
+    "kerb": "raised",
+    "tactile_paving": "no"
+   }
+  },
+  {
+   "type": "node",
+   "id": 10554039303,
+   "lat": 47.6271878,
+   "lon": -122.3554918,
+   "tags": {
+    "crossing": "unmarked",
+    "crossing:island": "no",
+    "crossing:markings": "no",
+    "highway": "crossing",
+    "tactile_paving": "no"
+   }
+  },
+  {
+   "type": "node",
+   "id": 10554039304,
+   "lat": 47.627187,
+   "lon": -122.3553007,
+   "tags": {
+    "crossing": "unmarked",
+    "crossing:island": "no",
+    "crossing:markings": "no",
+    "highway": "crossing",
+    "tactile_paving": "no"
+   }
+  },
+  {
+   "type": "node",
+   "id": 10554039305,
+   "lat": 47.6272588,
+   "lon": -122.355381,
+   "tags": {
+    "crossing": "unmarked",
+    "crossing:island": "no",
+    "crossing:markings": "no",
+    "highway": "crossing",
+    "tactile_paving": "no"
+   }
+  },
+  {
+   "type": "node",
+   "id": 10554039307,
+   "lat": 47.6281475,
+   "lon": -122.355334,
+   "tags": {
+    "barrier": "kerb",
+    "kerb": "lowered"
+   }
+  },
+  {
+   "type": "node",
+   "id": 10554039308,
+   "lat": 47.6281148,
+   "lon": -122.3554505,
+   "tags": {
+    "barrier": "kerb",
+    "kerb": "lowered"
+   }
+  },
+  {
+   "type": "node",
+   "id": 10554039809,
+   "lat": 47.6279974,
+   "lon": -122.3553054,
+   "tags": {
+    "barrier": "kerb",
+    "kerb": "raised"
+   }
+  },
+  {
+   "type": "node",
+   "id": 10554039810,
+   "lat": 47.628009,
+   "lon": -122.3553815,
+   "tags": {
+    "crossing": "unmarked",
+    "crossing:markings": "no",
+    "highway": "crossing"
+   }
+  },
+  {
+   "type": "node",
+   "id": 10554039811,
+   "lat": 47.6280663,
+   "lon": -122.3554517,
+   "tags": {
+    "crossing": "unmarked",
+    "crossing:markings": "no",
+    "highway": "crossing"
+   }
+  },
+  {
+   "type": "node",
+   "id": 10554039812,
+   "lat": 47.6281344,
+   "lon": -122.3553807,
+   "tags": {
+    "crossing": "unmarked",
+    "crossing:markings": "no",
+    "highway": "crossing"
+   }
+  },
+  {
+   "type": "node",
+   "id": 10554039813,
+   "lat": 47.6280466,
+   "lon": -122.3553147,
+   "tags": {
+    "crossing": "unmarked",
+    "crossing:markings": "no",
+    "highway": "crossing"
+   }
+  },
+  {
+   "type": "node",
+   "id": 10554039814,
+   "lat": 47.6280763,
+   "lon": -122.3553204,
+   "tags": {
+    "crossing": "unmarked",
+    "crossing:markings": "no",
+    "highway": "crossing"
+   }
+  },
+  {
+   "type": "node",
+   "id": 10554039815,
+   "lat": 47.6275216,
+   "lon": -122.3553093,
+   "tags": {
+    "highway": "crossing"
+   }
+  },
+  {
+   "type": "node",
+   "id": 10554039817,
+   "lat": 47.6267408,
+   "lon": -122.3552966,
+   "tags": {
+    "highway": "crossing"
+   }
+  },
+  {
+   "type": "node",
+   "id": 10555405941,
+   "lat": 47.628177,
+   "lon": -122.3540323,
+   "tags": {
+    "barrier": "kerb",
+    "kerb": "lowered",
+    "tactile_paving": "yes"
+   }
+  },
+  {
+   "type": "node",
+   "id": 10555405942,
+   "lat": 47.6281745,
+   "lon": -122.3541292,
+   "tags": {
+    "barrier": "kerb",
+    "kerb": "lowered",
+    "tactile_paving": "yes"
+   }
+  },
+  {
+   "type": "node",
+   "id": 10555405944,
+   "lat": 47.6280069,
+   "lon": -122.3540071,
+   "tags": {
+    "barrier": "kerb",
+    "kerb": "raised"
+   }
+  },
+  {
+   "type": "node",
+   "id": 10555405945,
+   "lat": 47.6281758,
+   "lon": -122.354077,
+   "tags": {
+    "crossing": "unmarked",
+    "crossing:markings": "no",
+    "highway": "crossing"
+   }
+  },
+  {
+   "type": "node",
+   "id": 10555405955,
+   "lat": 47.6281581,
+   "lon": -122.3545302,
+   "tags": {
+    "highway": "crossing"
+   }
+  },
+  {
+   "type": "node",
+   "id": 10555405956,
+   "lat": 47.6279654,
+   "lon": -122.3541452,
+   "tags": {
+    "barrier": "kerb",
+    "kerb": "raised"
+   }
+  },
+  {
+   "type": "node",
+   "id": 10555405957,
+   "lat": 47.6279555,
+   "lon": -122.3540066,
+   "tags": {
+    "barrier": "kerb",
+    "kerb": "raised"
+   }
+  },
+  {
+   "type": "node",
+   "id": 10555405958,
+   "lat": 47.6279409,
+   "lon": -122.3540459,
+   "tags": {
+    "barrier": "kerb",
+    "kerb": "raised"
+   }
+  },
+  {
+   "type": "node",
+   "id": 10555405961,
+   "lat": 47.6279503,
+   "lon": -122.354084,
+   "tags": {
+    "crossing": "unmarked",
+    "crossing:markings": "no",
+    "highway": "crossing"
+   }
+  },
+  {
+   "type": "node",
+   "id": 10555405968,
+   "lat": 47.6272241,
+   "lon": -122.3541679,
+   "tags": {
+    "barrier": "kerb",
+    "kerb": "lowered",
+    "tactile_paving": "yes"
+   }
+  },
+  {
+   "type": "node",
+   "id": 10555405970,
+   "lat": 47.6272575,
+   "lon": -122.3541289,
+   "tags": {
+    "barrier": "kerb",
+    "kerb": "lowered",
+    "tactile_paving": "yes"
+   }
+  },
+  {
+   "type": "node",
+   "id": 10555405971,
+   "lat": 47.6272499,
+   "lon": -122.3540955,
+   "tags": {
+    "crossing": "unmarked",
+    "crossing:island": "no",
+    "crossing:markings": "no",
+    "highway": "crossing",
+    "tactile_paving": "no"
+   }
+  },
+  {
+   "type": "node",
+   "id": 10555405972,
+   "lat": 47.6272375,
+   "lon": -122.3540413,
+   "tags": {
+    "barrier": "kerb",
+    "kerb": "lowered",
+    "tactile_paving": "no"
+   }
+  },
+  {
+   "type": "node",
+   "id": 10555405973,
+   "lat": 47.6271279,
+   "lon": -122.3540476,
+   "tags": {
+    "barrier": "kerb",
+    "kerb": "lowered",
+    "tactile_paving": "no"
+   }
+  },
+  {
+   "type": "node",
+   "id": 10555405975,
+   "lat": 47.6271183,
+   "lon": -122.35413,
+   "tags": {
+    "barrier": "kerb",
+    "kerb": "lowered",
+    "tactile_paving": "yes"
+   }
+  },
+  {
+   "type": "node",
+   "id": 10555405976,
+   "lat": 47.6271508,
+   "lon": -122.3541684,
+   "tags": {
+    "barrier": "kerb",
+    "kerb": "lowered",
+    "tactile_paving": "yes"
+   }
+  },
+  {
+   "type": "node",
+   "id": 10555405977,
+   "lat": 47.6271881,
+   "lon": -122.3541681,
+   "tags": {
+    "crossing": "unmarked",
+    "crossing:island": "no",
+    "crossing:markings": "no",
+    "highway": "crossing",
+    "tactile_paving": "no"
+   }
+  },
+  {
+   "type": "node",
+   "id": 10555405978,
+   "lat": 47.6271222,
+   "lon": -122.354097,
+   "tags": {
+    "crossing": "unmarked",
+    "crossing:island": "no",
+    "crossing:markings": "no",
+    "highway": "crossing",
+    "tactile_paving": "no"
+   }
+  },
+  {
+   "type": "node",
+   "id": 10555405979,
+   "lat": 47.6271881,
+   "lon": -122.3540441,
+   "tags": {
+    "crossing": "unmarked",
+    "crossing:island": "no",
+    "crossing:markings": "no",
+    "highway": "crossing",
+    "tactile_paving": "no"
+   }
+  },
+  {
+   "type": "node",
+   "id": 10555405980,
+   "lat": 47.6272582,
+   "lon": -122.3549176,
+   "tags": {
+    "crossing:markings": "no",
+    "highway": "crossing",
+    "tactile_paving": "no"
+   }
+  },
+  {
+   "type": "node",
+   "id": 10555406006,
+   "lat": 47.6267389,
+   "lon": -122.3541716,
+   "tags": {
+    "highway": "crossing"
+   }
+  },
+  {
+   "type": "node",
+   "id": 14069412125,
+   "lat": 47.6272715,
+   "lon": -122.3539608,
+   "tags": {
+    "emergency": "fire_hydrant"
+   }
+  },
+  {
+   "type": "way",
+   "id": 8027502,
+   "geometry": [
+    {
+     "lat": 47.6280069,
+     "lon": -122.3540071
+    },
+    {
+     "lat": 47.6280161,
+     "lon": -122.3540069
+    },
+    {
+     "lat": 47.6280726,
+     "lon": -122.3540459
+    },
+    {
+     "lat": 47.6280928,
+     "lon": -122.3541193
+    }
+   ],
+   "tags": {
+    "handrail": "right",
+    "highway": "steps",
+    "incline": "up",
+    "name": "Warren Avenue North",
+    "surface": "concrete"
+   }
+  }
+ ]
+}

@@ -296,7 +296,7 @@ def test_limits_have_every_winter_assumption(written):
 @pytest.mark.network
 def test_limits_are_told(g, real, written):
     told = {i["id"]: i for i in json.loads((written / "limits.json").read_text())["items"]}
-    assert {"curbs", "curb_repeat", "road_edges", "unreachable", "ramps", "crowns", "facades", "trunks", "ground",
+    assert {"curbs", "curb_repeat", "road_edges", "unreachable", "ramps", "crowns", "looks", "trunks", "ground",
             "not_a_test"} <= set(told)
     assert all(i["title"] and i["text"] for i in told.values())
     assert f"{sum(int(export.tidy(b.levels)[2].sum()) for b in real[0])} cells" in told["roofs"]["text"]

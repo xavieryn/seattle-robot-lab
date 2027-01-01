@@ -14,7 +14,7 @@ from scipy.interpolate import RegularGridInterpolator
 from scipy.ndimage import distance_transform_edt
 from scipy.spatial import cKDTree
 
-from seattle import fetch, frame, ground
+from seattle import crowns, fetch, frame, ground
 
 INCH = 0.0254
 EDGE = 0.5  # metres left out along the walls, where pulses hit both roof and ground
@@ -65,7 +65,7 @@ class Tree(NamedTuple):
     genus: str
     evergreen: bool
     trunk_from: str  # city or estimated; position and species are the city's
-    height_from: str  # LiDAR, or an estimate: block fit, assumed, or (crown) at least what LiDAR saw
+    height_from: str  # LiDAR, or an estimate: block fit, assumed, or (crown) trunk and height, or at least what LiDAR saw
     crown_from: str
     crown_note: str  # why LiDAR gave no width
     doubtful: bool  # the city's point is on our road, curb, ramp or sidewalk; it is not moved
@@ -304,6 +304,8 @@ def trees(layer, points, g, flown):
                 sizes.append((seen[k], "LiDAR"))
                 continue
             guess = (fits[k](trunk), "block fit") if fits[k] else (assumed, "assumed")
+            if k == 1 and seen:  # misses the measured crowns by less than the block fit does: crowns.compare
+                guess = (crowns.seen(a["GENUS"] or "Unknown", trunk, seen[0]), "trunk and height")
             sizes.append(max(guess, (seen[k], "at least, LiDAR")) if seen else guess)
         (h, h_from), (c, c_from) = sizes
         out.append(Tree(a["UNITID"], float(xz[0]), float(xz[1]), trunk, h, c, a["GENUS"] or "Unknown",
@@ -405,7 +407,7 @@ def summary(houses, plants):
                       season="mid-April: thin leaves, so measured crowns may be too small",
                       downloaded=tree_file.get("time"), records_downloaded=tree_file.get("count"),
                       pinned="the city changes this layer daily; this copy stays until a refresh is asked for",
-                      estimates="block fit: a power law through this block's own LiDAR trees. The Urban Tree Database (CC0) "
+                      estimates="trunk and height: the crown of a Portland park tree with this trunk, scaled by the height LiDAR saw here. block fit: a power law through this block's own LiDAR trees. The Urban Tree Database (CC0) "
                                 "was not used: the Forest Service site refuses scripted downloads",
                       position_doubtful=[dict(id=t.id, x=round(t.x, 2), z=round(t.z, 2), trunk_m=round(t.trunk_m, 2),
                                               metres_to_verge_or_yard=round(t.off_by, 2)) for t in plants if t.doubtful],

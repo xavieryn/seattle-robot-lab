@@ -49,7 +49,7 @@ try {
   const text = () => run('document.querySelector("output").textContent');
   for (const d of ['Runtime', 'Log', 'Page', 'Network']) await send(d + '.enable');
   await size(1440, 900);
-  const began = Date.now(); await send('Page.navigate', { url: `http://127.0.0.1:${server.address().port}/` }); await ready();
+  const began = Date.now(); await send('Page.navigate', { url: `http://127.0.0.1:${server.address().port}/#clockSpeed=0` }); await ready();
   console.log(`     ready in ${((Date.now() - began) / 1000).toFixed(1)} s, on ${await run('lab.gpu')}`);
 
   // Measuring
@@ -100,10 +100,15 @@ try {
   const at = async (to, spots) => { const p = spots.map(to).filter(([x, y]) => x > 5 && x < W - 5 && y > 5 && y < 895), seen = await drawn(p); return colours(p.filter((_, k) => seen[k]?.what === 'ground')); }; // not behind a roof
   const share = (list, f) => list.length > 20 ? list.filter(f).length / list.length : 0, middle = list => [...list].sort((a, b) => a - b)[list.length >> 1], light = c => c[0] + c[1] + c[2];
   { // Pictures of asphalt and grass lie on the road and on the green, and shadows fall away from the afternoon sun
+    { // Yards as the city's surface map has them, with all detail
+      const to = await look('none'); await wait(600); const paved = await at(to, truth.paved_yard), lawn = await at(to, truth.lawn), leafy = c => c[1] > c[2] * 1.15;
+      check(share(paved, c => !leafy(c)) > .9 && share(lawn, leafy) > .9, 'paved yards look paved and lawns green', `${percent(share(paved, c => !leafy(c)))} and ${percent(share(lawn, leafy))}`);
+      await run('lab.set("detail", "low")'); // what follows was worked out without hedges and paved yards
+    }
     const to = await look('none'), road = await at(to, truth.road), green = await at(to, truth.green), shaded = await at(to, truth.shaded), leafy = c => c[1] > c[2] * 1.15;
     check(share(road, c => !leafy(c)) > .9 && share(green, leafy) > .9, 'roads look like asphalt and yards like grass', `${percent(share(road, c => !leafy(c)))} and ${percent(share(green, leafy))}`);
     const line = middle(green.map(light)) * .75; check(share(green, c => light(c) > line) > .85 && share(shaded, c => light(c) < line) > .8, 'shadows of buildings fall away from the sun', `${percent(share(green, c => light(c) > line))} of sunny spots are light, ${percent(share(shaded, c => light(c) < line))} of shaded spots dark`);
-    await shot('page-above.png');
+    await run('lab.set("detail", "high")'); await shot('page-above.png');
   }
   const dots = () => run('[...document.querySelectorAll(".legend .dots span")].map(s => [s.textContent, getComputedStyle(s.querySelector("i")).backgroundColor.match(/\\d+/g).map(Number)])').then(Object.fromEntries);
   { // Colours of the overlays, on the ground and in the legend
@@ -118,6 +123,10 @@ try {
     const spots = truth.snow.map(q => q.at), rest = [...truth.walls.map(w => w.roof), ...truth.walls.map(w => w.ground)], curbLine = JSON.stringify([found, guessed]);
     const heights = async (to, list, only) => (await drawn(list.map(to))).map(q => only && q?.what !== only ? NaN : q?.y), measured = () => run(`lab.measure(...${curbLine})`);
     let to = await look('none'); const before = await heights(to, spots, 'ground'), roofs = await heights(to, rest), was = await measured(), bare = await at(to, truth.roofs);
+    { // The page's own sun against Python's, at the two times that Python has
+      const { sun: told } = JSON.parse(readFileSync(join(web, 'data/meta.json'), 'utf8')), angles = []; for (const [date, hour, name] of [['07-15', 15.5, 'summer'], ['01-15', 12 + 20 / 60, 'winter']]) { const d = await run(`lab.set("date", "${date}"); lab.set("hour", ${hour}); lab.world.sun.direction.toArray()`), v = told[name]; angles.push(Math.acos(Math.min(1, d.reduce((t, q, k) => t + q * v[k], 0))) * 180 / Math.PI); }
+      check(Math.max(...angles) < 1, "the page's sun is where Python puts it", angles.map(a => `${a.toFixed(2)} degrees off`).join(', '));
+    }
     await run('lab.set("season", "winter")'); to = await look('none'); const after = await heights(to, spots, 'ground'), miss = after.map((y, k) => Math.abs(y - before[k] - truth.snow[k].depth * .02)).filter(Number.isFinite);
     check(miss.length > 150 && Math.max(...miss) < .012, 'snow is drawn as deep as it should lie', `${miss.length} places, worst ${(Math.max(...miss) * 100).toFixed(1)} cm off`);
     for (const d of [.05, .1]) { await run(`lab.set("snowDepth", ${d})`); const list = await heights(to, spots, 'ground'), off = list.map((y, k) => Math.abs(y - before[k] - truth.snow[k].depth * d)).filter(Number.isFinite); check(off.length > 150 && Math.max(...off) < .012 + d * .2, `also at ${d * 100} cm`, `worst ${(Math.max(...off) * 100).toFixed(1)} cm off`); }
@@ -136,8 +145,10 @@ try {
       const p = truth.ice.map(to), q = truth.beside_ice.map(to), a = await drawn(p), b = await drawn(q), both = p.map((_, k) => k).filter(k => a[k]?.what === 'ground' && b[k]?.what === 'ground'), icy = await colours(both.map(k => p[k])), clear = await colours(both.map(k => q[k]));
       const off = [0, 1, 2].map(c => middle(icy.map((v, k) => v[c] - clear[k][c]))); check(both.length > 20 && off.every(v => Math.abs(v) < 4), 'ice does not show in the plain view', `${both.length} patches, typically ${off.map(Math.round)} off the pavement beside them`);
     }
+    await run('lab.set("detail", "low")'); // the listed trees alone: real hedges and evergreens stand under some of them
     let leafy = 0, count = 0; const { trees } = JSON.parse(readFileSync(join(web, 'data/meta.json'), 'utf8')); for (const t of trees.filter(t => !t.evergreen && t.crown_m > 3)) { const c = await colours([to([t.x, t.z, t.height + 5])]); count++; if (c[0][1] > c[0][0] * 1.15 && c[0][1] > c[0][2] * 1.15) leafy++; }
     check(count > 10 && leafy < count * .05, 'trees that drop their leaves are bare', `${leafy} green of ${count}`);
+    await run('lab.set("detail", "high")');
     await shot('page-winter-above.png');
     to = await look('grip'); const key = await dots(), up = await at(to, truth.climbs), slip = await at(to, truth.slips), marked = await at(to, truth.ice), purple = c => c[0] > c[1] * 1.15 && c[2] > c[1] * 1.15;
     check(share(up, c => c[1] > c[0] * 1.1) > .9 && share(slip, c => c[0] > c[1] * 1.2) > .9 && share(marked, purple) > .85 && purple(key.ice), 'the grip view shows where it can climb, where not, and ice', `${percent(share(up, c => c[1] > c[0] * 1.1))}, ${percent(share(slip, c => c[0] > c[1] * 1.2))}, ${percent(share(marked, purple))}`);
@@ -161,7 +172,7 @@ try {
     const normals = await run('[...document.querySelectorAll(".mixes .normal")].map(e => [...e.parentElement.children].slice(0, 3).map(c => c.textContent).join(""))');
     check(Object.entries(two.surfaces).every(([k, q]) => table.includes(k + q.grip + q.drag)) && ['within', 'connected', 'salted'].every(k => table.includes([two, five].map(q => `${percent(q.spread[k][1])} (${(q.spread[k][0] * 100).toFixed(0)} to ${percent(q.spread[k][2])})`).join(''))) && ['connected', 'run_up', 'no_ice'].every(k => table.includes(percent(two[k]) + percent(five[k]))) && normals.join() === '0.250.115%,0.250.25%', 'the tables show grip, drag and climb at 2 and 5 cm, and mark the normal case');
     await run('lab.set("season", "summer")'); to = await look('none'); const back = await heights(to, spots, 'ground'), roofNow = await at(to, truth.roofs);
-    check(back.every((y, k) => Object.is(y, before[k])) && roofNow.length === bare.length && await run('[...document.querySelectorAll(".setting")].filter(s => s.hidden).length === 5'), 'summer comes back as it was');
+    check(back.every((y, k) => Object.is(y, before[k])) && roofNow.length === bare.length && await run('[...document.querySelectorAll(".setting")].filter(s => s.hidden).length === 4'), 'summer comes back as it was');
   }
   { // A click on open ground inside a building outline gives that spot, not one behind it
     let tried = 0, worst = 0; const step = Math.ceil(truth.yards.length / 60);
@@ -191,7 +202,7 @@ try {
   for (const name of ['City of Seattle', 'USGS 3DEP', 'Elm Street Lab', '2021-04-13']) check(body.includes(name), 'credits name ' + name);
 
   // Settings
-  check(await run('Object.keys(lab.state).sort().join()') === 'buildings,camera,cars,changingWeather,clockSpeed,date,detail,hour,measure,overlay,people,quality,robot,saltedRoads,saltedSidewalks,season,seed,snowDepth,weather,winterCase', 'one state object holds every setting');
+  check(await run('Object.keys(lab.state).sort().join()') === 'buildings,camera,cars,changingWeather,clockSpeed,date,detail,hour,measure,overlay,people,placed,quality,robot,saltedRoads,saltedSidewalks,season,seed,snowDepth,weather,winterCase', 'one state object holds every setting');
   check(await run('[...document.querySelectorAll(".coming")].length === 2 && [...document.querySelectorAll(".coming :is(button, input)")].every(e => e.disabled)'), 'what is not built is disabled');
   await run('lab.set("overlay", "network")'); const rows = JSON.parse(readFileSync(join(web, "data/meta.json"), "utf8")).network, told = [];
   for (const row of rows) { await run(`lab.set("robot.climb", ${row.climb_m}); lab.set("robot.crossing", "${row.corners}")`); told.push(await run('document.querySelector(".legend").textContent')); }
@@ -203,23 +214,58 @@ try {
   await run('lab.set("season", "winter")'); await shot('page-winter.png');
 
   // Frame rate: every frame drawn while the camera turns, waiting for the graphics card each time
-  const rate = async name => { const f = await run('lab.fps(3)'); check(f.mean >= 30, `frames per second, ${name}`, `${f.mean.toFixed(0)} on average, ${f.slowest5.toFixed(0)} in the slowest 5%`); };
+  const rate = async name => { const f = await run('lab.fps(3)'); check(f.mean >= 30 && f.mean < 2000 && !await run('lab.world.renderer.getContext().isContextLost()'), `frames per second, ${name}`, `${f.mean.toFixed(0)} on average, ${f.slowest5.toFixed(0)} in the slowest 5%`); };
   await rate('orbit, 1440 x 900 at double density');
   await run('lab.set("season", "winter")'); await rate('winter'); await run('lab.set("season", "summer")'); await wait(200);
   // Walking, with the mouse and the keys only
-  const button = name => run(`(() => { const b = [...document.querySelectorAll("button")].find(b => b.textContent === ${JSON.stringify(name)}); b.scrollIntoView({ block: "center" }); const r = b.getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2]; })()`);
+  const button = (name, panel = false) => run(`(() => { document.querySelector("aside").hidden = ${!panel}; const b = [...document.querySelectorAll("button")].find(b => b.textContent === ${JSON.stringify(name)}); b.scrollIntoView({ block: "center" }); const r = b.getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2]; })()`);
   const press = async (code, key, ms) => { await send('Input.dispatchKeyEvent', { type: 'rawKeyDown', code, key }); await wait(ms); await send('Input.dispatchKeyEvent', { type: 'keyUp', code, key }); await wait(60); };
   const where = () => run('lab.eye()'), gone = (a, b) => Math.hypot(a.x - b.x, a.z - b.z);
-  await click(...await button('Walk, 1.6 m')); await shot('page-walk.png'); let spot = await where(), said = await text();
+  await click(...await button('Walk')); await shot('page-walk.png'); let spot = await where(), said = await text();
   await press('KeyW', 'w', 700); let next = await where(); check(gone(spot, next) > .5, 'W walks at once after a click on Walk', `${gone(spot, next).toFixed(2)} m`);
   await press('ArrowDown', 'ArrowDown', 700); check(gone(next, await where()) > .5, 'so does an arrow key');
   await click(900, 700); await click(1000, 700); check(await text() === said && !/point|slope/.test((await text()).replace('Turn measuring on to click two points', '')), 'a click while walking measures nothing', (await text()).slice(0, 60));
-  await click(...await button('On')); await click(900, 700); check(/second point/.test(await text()), 'unless measuring is on', (await text()).slice(0, 60));
-  await click(...await button('From above')); await click(...await button('Walk, 1.6 m'));
+  await click(...await button('On', true)); await click(900, 700); check(/second point/.test(await text()), 'unless measuring is on', (await text()).slice(0, 60));
+  await click(...await button('Above')); await click(...await button('Walk'));
   const eye = await run('lab.eye()'); check(Math.abs(eye.above - 1.6) < .01, 'walking eye height', eye.above.toFixed(2));
   await run('lab.walk(1, 2)'); const moved = await run('lab.eye()'); check(Math.hypot(moved.x - eye.x, moved.z - eye.z) > 1 && Math.abs(moved.above - 1.6) < .01, 'walking moves over the ground');
   await run('lab.walk(1, 600)'); check(await run('(() => { const e = lab.eye(); return e.x > 70.3 && e.x < 230.4 && e.z > 3.3 && e.z < 163.4 && lab.surface([e.x, e.z]) !== "building" })()'), 'walking stops at walls and at the edge');
   await rate('walk');
+
+  { // The controls, used as a visitor does
+    const key = async (code, k, modifiers = 0) => { for (const type of ['rawKeyDown', 'keyUp']) await send('Input.dispatchKeyEvent', { type, code, key: k, modifiers }); await wait(60); };
+    const now = k => run(`JSON.stringify(lab.state.${k})`).then(JSON.parse), before = await run('JSON.stringify(lab.state)');
+    await run('lab.home(); document.activeElement.blur()'); const had = await run('lab.measure([150, 60], [165, 75])'); await click(...await button('Winter')); check(await now('season') === 'winter' && await now('date') === '01-15', 'the season brings its own day');
+    await key('KeyZ', 'z', 4); check(await now('season') === 'summer' && await now('date') === '06-21', 'undo takes it back'); await key('KeyZ', 'z', 12); check(await now('season') === 'winter', 'redo brings it again'); await key('KeyZ', 'z', 4);
+    const hour = await now('hour'); await key('BracketRight', ']'); check(Math.abs(await now('hour') - hour - 1) < 1e-9, 'the key ] is an hour on'); await key('BracketLeft', '[');
+    await key('Space', ' '); await wait(600); const ran = await now('hour'); await key('Space', ' '); const still = await now('hour'); await wait(300); check(ran > hour && await now('hour') === still, 'Space starts and stops the clock', `${((ran - hour) * 3600).toFixed(0)} world seconds`);
+    const to = await run('(() => { const b = document.querySelector("#scrub").getBoundingClientRect(); return [b.x + b.width * .25, b.y + b.height / 2, b.x + b.width * .9]; })()'), view = await run('lab.world.camera.position.toArray().join()');
+    await send('Input.dispatchMouseEvent', { type: 'mousePressed', x: to[0], y: to[1], button: 'left', clickCount: 1 }); for (let k = 1; k <= 8; k++) await send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: to[0] + (to[2] - to[0]) * k / 8, y: to[1], button: 'left', buttons: 1 }); const live = await run('[lab.state.hour, lab.world.sun.dark]');
+    await send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: to[2], y: to[1], button: 'left', clickCount: 1 }); await wait(100);
+    check(Math.abs(live[0] - 21.6) < .3 && await run('lab.world.camera.position.toArray().join()') === view, 'dragging the hour changes it live and leaves the camera alone', live[0].toFixed(1)); await key('KeyZ', 'z', 4); check(Math.abs(await now('hour') - still) < .02, 'one undo for the whole drag');
+    await run('lab.look([176, 60, 118], [176, 0, 117])'); const spot = async name => { const q = await run(`(() => { for (let x = 168; x < 184; x += .5) for (let z = 110; z < 126; z += .5) if (lab.surface([x, z]) === 'sidewalk') { const p = lab.pixel([x, z]), h = lab.picked(...p); if (Array.isArray(h) && Math.hypot(h[0] - x, h[1] - z) < .3 && document.elementFromPoint(...p)?.tagName === 'CANVAS') return p; } return null; })()`); await click(...await button(name)); await click(...q); return q; };
+    await spot('Start'); await spot('Goal'); const placed = await now('placed'); check(placed.start && placed.goal && /Start: the robot can get there/.test(await text()), 'two clicks set the start and the goal, and the card says if it can get there', (await text()).slice(0, 70));
+    await key('KeyB', 'b'); const q = await run('lab.pixel([176, 117])'); await click(...q); await key('Escape', 'Escape'); check((await now('placed')).obstacles.length === 1, 'B and a click put a box'); await key('KeyX', 'x'); await click(...q); await key('Escape', 'Escape'); check((await now('placed')).obstacles.length === 0, 'X and a click take it away');
+    await wait(600); const hash = await run('location.hash'), all = await run('JSON.stringify({ ...lab.state, hour: +lab.state.hour.toFixed(4) })'); await run('delete document.body.dataset.ready'); await send('Page.reload'); await wait(300); await ready(); check(hash.length > 10 && !/seed/.test(hash) && await run('JSON.stringify(lab.state)') === all, 'the link brings the whole scene back', hash.slice(0, 90));
+    check(JSON.stringify(await run('lab.measure([150, 60], [165, 75])')) === JSON.stringify(had), 'and the same measurement');
+    for (const name of await run('[...document.querySelector("#scenes").options].slice(1).map(o => o.textContent)')) await run(`(() => { const s = document.querySelector("#scenes"); s.value = ${JSON.stringify(name)}; s.onchange(); })()`);
+    await shot('page-night.png'); await run(`lab.set("camera", "robot")`); check(await run('getComputedStyle(document.querySelector("#lens")).display === "block" && /illustration/.test(document.querySelector("output").textContent)'), "the robot's eye is called an illustration"); await shot('page-robot.png');
+    await click(...await button('Reset')); const back = JSON.parse(await run('JSON.stringify(lab.state)')), start = JSON.parse(before); for (const s of [back, start]) for (const k of ['clockSpeed', 'hour', 'camera', 'measure']) delete s[k]; check(JSON.stringify(back) === JSON.stringify(start), 'Reset goes back to the start', JSON.stringify(back) === JSON.stringify(start) ? '' : JSON.stringify(back)); await run('lab.set("clockSpeed", 0); lab.set("hour", 15.5); lab.home()');
+  }
+
+  { // Rain is physics too, and snow that is still falling
+    const meta = JSON.parse(readFileSync(join(web, 'data/meta.json'), 'utf8')).seasons, k = meta.names.indexOf('salted, wet'), walk = truth.gets[0], lie = () => run(`lab.lies(${JSON.stringify(walk)})`), before = await run('lab.measure([150, 60], [165, 75])');
+    await run('lab.set("season", "summer"); lab.set("weather", "clear")'); const dry = await lie(); await run('lab.set("weather", "rain")'); await wait(400); const wet = await lie();
+    check(k > 0 && dry.what === 'dry concrete' && wet.what === 'salted, wet' && wet.grip === meta.grip['salted, wet'][1] && wet.drag === meta.drag['salted, wet'][1] && dry.grip > wet.grip, 'in the rain the pavement has the wet grip of the table', `${dry.grip} dry, ${wet.grip} wet`);
+    await run('lab.set("overlay", "network")'); check(/on wet pavement/.test(await run('document.querySelector(".legend").textContent')), 'and the network says so'); await run('lab.set("overlay", "none")');
+    check(JSON.stringify(await run('lab.measure([150, 60], [165, 75])')) === JSON.stringify(before), 'rain moves no height');
+    await run('lab.set("weather", "clear"); lab.set("season", "winter"); lab.set("changingWeather", true)'); const depths = []; for (let h = 0; h < 30; h += 1) depths.push(await run('lab.world.clock.seconds += 3600, lab.tick(), lab.deep()'));
+    check(depths[0] < .0021 && depths.at(-1) > .0199 && depths.every((d, k) => !k || d >= depths[k - 1]), 'in changing weather the snow builds up to the setting', depths.filter((d, k) => !k || d !== depths[k - 1]).map(d => (d * 100).toFixed(1)).join(', ') + ' cm');
+    await run('lab.set("changingWeather", false)'); check(await run('lab.deep()') === .02, 'and is all there when the weather is fixed'); await run('lab.set("season", "summer"); lab.set("hour", 15.5)');
+    const shapes = () => run('(() => { let a = 0; lab.world.scene.traverse(o => { if (o.isMesh && o.castShadow && o.geometry.attributes.position.count > 20000) { const p = o.geometry.attributes.position.array; for (let k = 0; k < p.length; k += 97) a = (a * 31 + Math.round(p[k] * 1000)) | 0; } }); return a; })()');
+    const still = await shapes(), t0 = errors.length; for (let h = 0; h < 24; h += .5) await run('lab.set("hour", ' + h + ')'); check(await shapes() === still && errors.length === t0, 'a whole day runs without errors and moves nothing');
+    const lamps = []; for (const h of [0, 12]) lamps.push(await run(`lab.set("hour", ${h}); lab.world.sun.dark`)); check(lamps[0] > .9 && lamps[1] === 0, 'lights are on at midnight and off at noon', lamps.map(v => v.toFixed(2)).join(' and ')); await run('lab.set("hour", 15.5); lab.home()');
+  }
 
   // Files of two exports
   swap['/data/network.bin.gz'] = body => { const raw = gunzipSync(body); raw[raw.length - 1] ^= 1; return gzipSync(raw); };
@@ -229,9 +275,10 @@ try {
   // Phone
   await size(390, 844, true); await run('delete document.body.dataset.ready'); await send('Page.reload'); await wait(500); await ready();
   await run('document.querySelector("#notreal").click()'); check(await run('(() => { const d = [...document.querySelectorAll("details")].find(d => /What is not real/.test(d.firstChild.textContent)), a = document.querySelector("aside").getBoundingClientRect(), b = d.getBoundingClientRect(); return d.open && b.top < a.bottom - 60 })()'), 'on a phone one tap shows what is not real');
-  await shot('page-phone-list.png'); await run('document.querySelector("#fold").click(); document.querySelector("aside").scrollTop = 0');
+  await shot('page-phone-list.png'); await run('document.querySelector("aside").scrollTop = 0');
   check(await run('document.documentElement.scrollWidth <= 390 && document.querySelector("aside").scrollWidth <= document.querySelector("aside").clientWidth'), 'no sideways scrolling at 390 px');
   check(await run('(() => { const a = document.querySelector("aside").getBoundingClientRect(); return a.height < innerHeight * .5 })()'), 'the panel leaves half the phone for the block');
+  await run('document.querySelector("#fold").click()'); check(await run('["#bar", "#card", "#top", "#notreal"].map(q => document.querySelector(q).getBoundingClientRect()).every((a, k, all) => a.height && a.left >= 0 && a.right <= innerWidth && all.every((b, j) => j === k || a.bottom <= b.top || b.bottom <= a.top))'), 'on a phone the bar, the card and the top row do not cover each other');
   await shot('page-phone.png'); await rate('phone size, on this laptop');
 
   check(!errors.length, 'no console errors or warnings', errors.slice(0, 4).join(' | '));

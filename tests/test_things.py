@@ -231,6 +231,13 @@ def test_a_crown_without_an_end_is_not_measured():
     assert t.height_from == "LiDAR" and t.crown_from != "LiDAR" and "limit" in t.crown_note
 
 
+def test_an_unseen_crown_width_comes_from_trunk_and_height():
+    """16 inches and 8 m tall, its crown without an end: the table's width, scaled by how tall it is for its trunk."""
+    t = tree(DIAM=16, GENUS="Acer", points=crown(8, 14))
+    expected = 1.859 * 16**0.649 * np.clip(t.height / (2.291 * 16**0.644), 0.5, 1.2)
+    assert t.crown_from == "trunk and height" and t.crown_m == pytest.approx(expected) or t.crown_from == "at least, LiDAR" and t.crown_m > expected
+
+
 def test_a_crown_that_runs_into_a_taller_one_is_not_measured():
     tall = cover(shapely.box(22, 8, 34, 32), lambda x, z: 50 + RNG.uniform(6, 14, len(x)), density=16)
     around = cover(shapely.Point(20, 20).buffer(9).difference(shapely.Point(20, 20).buffer(2)),

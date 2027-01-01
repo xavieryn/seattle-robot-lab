@@ -18,7 +18,7 @@ import shapely
 from scipy.interpolate import RegularGridInterpolator
 from scipy.ndimage import distance_transform_edt, maximum_filter
 
-from seattle import curbs, fetch, frame, greenery, ground, looks, objects, reach, seasons, things
+from seattle import crowns, curbs, fetch, frame, greenery, ground, looks, objects, reach, seasons, things
 
 OUT = Path(__file__).resolve().parent.parent / "web" / "data"
 STEP = 0.002  # metres, of the heights in the file
@@ -471,7 +471,7 @@ def limits(g, houses, plants, stable):
     guessed = [c for c in g.curbs if c.placed == "city width"]
     steep = [r for r in ramps["placed"] if abs(r["slope"]) > ground.RAMP_SLOPE + 0.005]
     refused, cells = m["refused_pavement"]["area_m2"], m["elevation"]
-    crowns = [t for t in plants if t.crown_from != "LiDAR"]
+    widths = [t for t in plants if t.crown_from != "LiDAR"]
     doubtful = [t for t in plants if t.doubtful]
     roofs = m["buildings"]["roof_cells"] if "buildings" in m else things.summary(houses, plants)["buildings"]["roof_cells"]
     rows = {(r["max_ramp_slope"], r["max_curb_m"], r["corners"]): {k: v["largest_m2"] for k, v in r["cases"].items()} for r in net["usable_at"]}
@@ -485,8 +485,6 @@ def limits(g, houses, plants, stable):
                     f"rules do not allow: {told(wide)}.")
     item = lambda id, title, text, links=(), **more: dict(id=id, title=title, text=text, links=links, **more)
     return [
-        item("facades", "No windows, doors or real colours",
-             "No facade was measured. Walls are plain on purpose, and their colour is ours."),
         item("curbs", "Most curb heights are estimates" if height["measured"] < sides / 2 else "Many curb heights are estimates",
              f"LiDAR shows a clear step on {height['measured']} of {sides} curb sides. The others have a weak fit or the usual height here.",
              count=height["estimated"]),
@@ -513,19 +511,28 @@ def limits(g, houses, plants, stable):
              f"{cells['measured'] / g.Q.size:.0%} of the ground cells are labelled measured: three laser points within {ground.SUPPORT:.0f} m, none that "
              f"disagrees by over {ground.DISAGREE:.2f} m, and not under a building, on a ramp or beside an estimated curb. Another "
              f"{cells['modelled'] / g.Q.size:.0%}, within {curbs.MIXED} m of a curb, are modelled from the curb height. Ground under buildings is filled in and not shown."),
-        item("roofs", "Roofs are 1 m squares",
+        item("roofs", "Roof heights are 1 m squares",
              f"Roof heights come from LiDAR in 1 m squares; {roofs['filled_from_neighbours']} of "
              f"{roofs['measured'] + roofs['filled_from_neighbours']} had no points and copy a neighbour. In the drawing, "
              f"{sum(int(tidy(b.levels)[2].sum()) for b in houses)} cells more take the height of the roof beside them, most of them "
              "along walls where the city outline is a little off. Buildings end at the edge of the block."),
         item("crowns", "Tree crowns are mostly estimates",
-             f"{len(crowns)} of {len(plants)} crown widths are estimates, from a fit to small trees that stand alone or from the least "
-             "LiDAR saw. Big crowns are probably too small. The survey was flown in mid-April, when leaves were thin. "
+             f"{len(widths)} of {len(plants)} crown widths are estimates: from trunk and height, by sizes of park trees in Portland, from a fit to trees here, or the least "
+             "LiDAR saw. On the 11 crowns that were measured the first rule is 1 m off on average, at best a hint for the others. The survey was flown in mid-April, when leaves were thin. "
              "The shape of trunks, branches and leaves is ours."),
         item("trunks", "Some trees stand in an odd place",
              f"The city's position puts {len(doubtful)} trunks on our road or sidewalk. We did not move them.", count=len(doubtful)),
-        item("missing", "Not here yet", "Poles, wires, signs, hedges, parked cars, road paint, people and the robot itself."),
+        item("missing", "Not here yet", "Parked cars, people and the robot itself. The city has no record of road paint here, so none is drawn."),
         *(item(q["id"], q["title"], *_told(q)) for q in seasons.assumptions()),
+        item("weather", "Sky and weather are worked out or guessed",
+             "Sun, moon and their hours are worked out for this place and date. Clouds, the places of single stars, how far one sees in fog, how bright the night is, "
+             "and how long rain takes to wet or dry the street and snow to build up are guesses. Rain falls through trees and roofs in the picture."),
+        item("weather_robot", "Weather changes grip, not sight",
+             "Rain gives pavement the grip of wet concrete, and snow that of the winter tables. What rain, fog, dark or a low sun do to the robot's "
+             "cameras and laser is not modelled yet. The robot's eye view is an illustration of what a small camera adds: grain, glare and drops, by our taste."),
+        item("wear", "Wear, joints and puddles are ours",
+             "Cracks, patches, oil, leaves, sidewalk joints and blades of grass are illustrative, and go with Buildings: Measured only or low detail. "
+             "Puddles stand where our measured ground has a dip that would hold water, which is an estimate: nobody saw them."),
         item("not_a_test", "This is a practice block",
              "It was used to build the method, so nothing here is a test result or a safety claim about a real sidewalk."),
     ]
@@ -630,8 +637,9 @@ def write(g, buildings, trees, out=OUT, plan=None, routes=None):
                  url="https://github.com/jpig18/elm-street-lab"),
             dict(name="Poly Haven", what="asphalt, concrete and grass pictures: materials, not photos of this block", licence="CC0",
                  date="downloaded 2026-12-31", url="https://polyhaven.com/license"),
+            dict(name="Poly Haven", what="bark, cracks and lawn pictures: materials, not photos of this block", licence="CC0", date="downloaded 2026-12-31", url="https://polyhaven.com/license"),
             dict(name="three.js", what="3D drawing, version 0.188.0", licence="MIT", date="copied 2026-12-31", url="https://threejs.org"),
-            *(c for part in PARTS.values() for c in part.CREDITS),
+            *crowns.CREDITS, *(c for part in PARTS.values() for c in part.CREDITS),
         ])
     (out / "meta.json").write_text(json.dumps(meta, separators=(",", ":")))
     block = Block(g, buildings, trees, fetch.lidar())

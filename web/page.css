@@ -1,7 +1,7 @@
 /* From Elm Street Lab, common/page.css, MIT, Copyright (c) 2026 John Pignato. Changed: see NOTICE. */
 * { box-sizing: border-box } body { margin: 0; font: 15px/1.45 system-ui, sans-serif; color: #111; background: #b9c4cc }
 main { position: relative; height: 100dvh; overflow: hidden } main > canvas { width: 100%; height: 100%; display: block; touch-action: none }
-aside { position: absolute; top: 16px; left: 16px; width: 330px; max-height: calc(100dvh - 32px); overflow: auto; padding: 16px; border-radius: 12px; background: #fff; box-shadow: 0 4px 24px #0003 }
+aside { position: absolute; top: 64px; right: 16px; width: 340px; max-height: calc(100dvh - 190px); overflow: auto; padding: 16px; border-radius: 12px; background: #fff; box-shadow: 0 4px 24px #0003 }
 h1 { margin: 0 0 4px; font-size: 19px; letter-spacing: -.02em } h2 { margin: 12px 0 4px; font-size: 13px } p { margin: 0 0 10px; color: #555 }
 .row { display: flex; gap: 4px; margin-bottom: 6px; padding: 3px; border-radius: 9px; background: #f0f0ee }
 button { flex: 1; min-height: 32px; padding: 6px 4px; border: 0; border-radius: 7px; font: inherit; font-size: 13px; background: none; color: inherit; cursor: pointer } button:hover:not(:disabled) { background: #0000000d }
@@ -13,11 +13,27 @@ button[aria-pressed=true] { background: #111; color: #fff } button[aria-pressed=
 .legend small { display: block; margin-top: 4px; color: #555; font-size: 12px }
 output { display: block; margin: 12px 0; padding: 10px 12px; border-radius: 9px; background: #f4f6fa; font-size: 14px; overflow-wrap: anywhere } output b { display: block; font-size: 17px; font-variant-numeric: tabular-nums }
 details { border-top: 1px solid #e6e6e2; padding: 8px 0; font-size: 13px } summary { cursor: pointer; font-weight: 600 } details ul { margin: 6px 0 0; padding: 0; list-style: none } details li { margin: 0 0 8px; color: #444 } details li b { display: block; color: #111 } a { color: #1f5fe0 }
-#notreal { position: absolute; right: 16px; bottom: 16px; flex: none; padding: 8px 14px; background: #fff3d6; color: #5b3d00; font-weight: 600; box-shadow: 0 2px 12px #0003 } #notreal:hover { background: #ffe9b5 }
-#fold { display: none } #pad { display: none; position: absolute; right: 16px; bottom: 68px; gap: 6px } #pad button { flex: none; width: 52px; height: 52px; font-size: 20px; background: #ffffffe0; box-shadow: 0 2px 12px #0003; touch-action: none; user-select: none; -webkit-user-select: none } .walk #pad { display: flex }
+#notreal { position: absolute; left: 16px; bottom: 118px; flex: none; padding: 8px 14px; background: #fff3d6; color: #5b3d00; font-weight: 600; box-shadow: 0 2px 12px #0003 } #notreal:hover { background: #ffe9b5 }
+#fold { float: right; flex: none; padding: 4px 12px; background: #f0f0ee } #pad { display: none; position: absolute; right: 16px; bottom: 290px; gap: 6px } #pad button { flex: none; width: 52px; height: 52px; font-size: 20px; background: #ffffffe0; box-shadow: 0 2px 12px #0003; touch-action: none; user-select: none; -webkit-user-select: none } .walk #pad { display: flex }
 #stop { position: absolute; inset: 0; display: grid; place-content: center; padding: 24px; text-align: center; background: #fff }
-@media (max-width: 700px) { aside { top: auto; bottom: 8px; left: 8px; right: 8px; width: auto; max-height: 48dvh; padding: 12px } aside.small { max-height: 172px } #fold { display: block; float: right; flex: none; padding: 4px 12px; background: #f0f0ee } button { min-height: 40px } aside > p { display: none } output { clear: both; margin: 0 0 8px } h1 { font-size: 16px; line-height: 40px; margin: 0 }
-  #notreal { top: 8px; right: 8px; bottom: auto } #pad { bottom: 196px; right: 12px } }
 [hidden] { display: none !important; }
 td, th { text-align: left; padding: 2px 8px 2px 0; font-size: 12px; vertical-align: top; } th { font-weight: 600; } td.normal { font-weight: 700; outline: 1.5px solid currentColor; outline-offset: -1px; padding-left: 4px; }
 #climbing details { margin-top: 6px; }
+
+/* The card with what was clicked, the bar, the small map */
+#card { position: absolute; top: 16px; left: 16px; width: 320px; max-height: calc(100dvh - 190px); overflow: auto; padding: 12px 14px; border-radius: 12px; background: #fffffff2; box-shadow: 0 4px 24px #0003 } #card h1 { font-size: 16px } #card p { font-size: 13px; margin: 0 } #card output { margin: 8px 0 0 }
+aside h2 { margin: 4px 0 8px; font-size: 16px } aside small { color: #555 }
+#top { position: absolute; top: 16px; right: 16px; display: flex; gap: 4px; padding: 4px; border-radius: 11px; background: #fffffff2; box-shadow: 0 2px 12px #0003 } #top button { flex: none; padding: 6px 10px }
+#bar { position: absolute; left: 50%; bottom: 12px; transform: translateX(-50%); max-width: calc(100vw - 24px); overflow-x: auto; padding: 8px 10px; border-radius: 14px; background: #fffffff2; box-shadow: 0 4px 24px #0003 } #bar .line { display: flex; align-items: center; gap: 8px; width: max-content; min-width: 100% } #bar .line + .line { margin-top: 6px }
+#bar button { flex: none; padding: 6px 9px } #bar .row { margin: 0 } #bar em { font-style: normal; font-size: 11px; margin-left: 4px; color: #666 } button:disabled { color: #767676; cursor: default }
+#clock { font-variant-numeric: tabular-nums; min-width: 44px } #scrub { flex: 1; min-width: 200px; margin: 0; height: 22px; border-radius: 8px; appearance: none; -webkit-appearance: none; background: var(--sky) } #scrub::-webkit-slider-thumb { -webkit-appearance: none; width: 10px; height: 26px; border-radius: 5px; background: #fff; border: 2px solid #111 } #scrub::-moz-range-thumb { width: 8px; height: 22px; border-radius: 5px; background: #fff; border: 2px solid #111 }
+select { min-height: 32px; border: 0; border-radius: 7px; padding: 4px 6px; font: inherit; font-size: 13px; background: #f0f0ee } #snow { display: flex; align-items: center; gap: 6px; font-size: 13px } #snow b { min-width: 50px } #snow input { width: 90px; margin: 0 }
+#map { position: absolute; right: 16px; bottom: 118px; width: 160px; height: 160px; border-radius: 12px; border: 2px solid #fff; box-shadow: 0 2px 12px #0003; cursor: pointer }
+#keys { position: absolute; top: 64px; right: 16px; padding: 12px 16px; border-radius: 12px; background: #fff; box-shadow: 0 4px 24px #0003 } .placing canvas[aria-label] { cursor: crosshair }
+.bare :is(#card, #bar, #top, #map, #keys, #pad, aside) { visibility: hidden }
+@media (max-width: 700px) { #card { top: 56px; left: 8px; right: 8px; width: auto; max-height: 26dvh; padding: 8px 12px } #card p, #card h1 { display: none } #card output { margin: 0; padding: 6px 8px; font-size: 13px } #top { top: 8px; right: 8px; left: 8px; overflow-x: auto } #bar { bottom: 8px } #map { display: none } button { min-height: 40px }
+  aside { top: auto; bottom: 8px; left: 8px; right: 8px; width: auto; max-height: 48dvh; padding: 12px; z-index: 2 } #notreal { left: 8px; bottom: 122px } #pad { bottom: 122px; right: 12px } #keys { left: 8px; right: 8px; z-index: 2 } }
+aside:not([hidden]) ~ :is(#map, #pad) { visibility: hidden }
+/* What a small camera adds: grain in the dark, glare of a low sun, drops in the rain. Illustration. */
+#lens { position: absolute; inset: 0; pointer-events: none; display: none; overflow: hidden } .robot #lens { display: block } #lens > * { position: absolute; inset: 0 } #lens canvas { width: 100%; height: 100%; image-rendering: pixelated; mix-blend-mode: overlay }
+#lens i { border-radius: 50%; inset: auto; backdrop-filter: blur(5px) brightness(1.12); box-shadow: inset 0 -2px 4px #fff5, inset 0 2px 5px #0003 }

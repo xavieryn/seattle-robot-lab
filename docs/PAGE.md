@@ -5,10 +5,11 @@
 | Part | Python, writes `web/data/<name>.gz` | Page |
 |---|---|---|
 | Settings, clock, file format | | `web/state.js` |
-| Sun, sky, weather, light | | `web/sky.js` |
+| Sun, sky, weather, light | | `web/sky.js`, `web/sun.js`, `web/weather.js` |
+| Bar, map, tools, keys; links and undo | | `web/controls.js`, `web/session.js` |
 | Ground and its materials | `seattle/export.py` | `web/ground.js` |
 | Buildings | `seattle/looks.py` (illustrative detail) | `web/buildings.js` |
-| Street objects | `seattle/objects.py` | `web/objects.js` |
+| Street objects | `seattle/objects.py`, `seattle/osm.py` | `web/objects.js` |
 | Hedges, bushes, yard trees | `seattle/greenery.py` | `web/greenery.js` |
 | Trees on the city's list | `seattle/things.py` | `web/trees.js` |
 | Where the robot gets | `seattle/reach.py` | `web/reach.js` |
@@ -35,8 +36,10 @@ One object, `world.state`; all names and first values are in `web/state.js`. `la
 
 - `world.detail(name)`: promise of `{ facts, arrays }` from `data/<name>.gz`. Ask for it after the first view and only when `detail` is high (or the setting needs it); call `redraw()` when it is in place.
 - `world.sun = { direction, dark }`: written by `sky.js` only. `dark` goes from 0 by day to 1 at night: lamps and windows follow it.
-- `world.wet`: 0 dry to 1 wet, written by `sky.js` only.
+- `world.wet`: 0 dry to 1 wet, written by `sky.js` only, like `world.weather` (`cloud, rain, snow, fog, wet, pool`, each 0 to 1), `world.lamp` (direction of the brightest light) and `world.plain()` (true when quality is low).
 - `world.clock.seconds`: world time since the page opened. Nothing else may keep time.
+
+A part may return `pickable`, a list of `[mesh, kind]`; clicks pass through kinds `tree` and `object`. Overlays that should not darken the ground set `userData.air = true`. Only `ground.js` may set `scene.onBeforeRender`.
 
 The picture is drawn only when something changed: call `world.redraw()`.
 
@@ -48,7 +51,7 @@ In Python a part has `export(block)` -> `(facts, arrays)`, `limits(facts)` -> `[
 ## Rules
 
 - Geometry and positions come only from measured or recorded data. What we make up is labelled illustrative, can be switched off, and is told in `limits`.
-- No setting of looks, weather or time may change `H`, `S`, a measurement or the reach.
+- No setting of looks, weather or time may change `H`, `S` or a measurement. Looks and time may not change the reach. Weather may, through grip and snow depth only: pavement is wet above `world.wet` 0.5, and in changing weather snow builds up to the setting.
 - The same settings and seed give the same picture: use `world.random(seed)`, never `Math.random` or the real time.
 - Nothing is loaded from another site while the page runs. Files from others go to `web/assets` or `web/vendor` with their licence.
 

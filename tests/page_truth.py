@@ -85,7 +85,16 @@ def lighting(sun, reach):
 
 sunny, shade = lighting(SUN, 70)
 lawn = deep(np.isin(S, [ground.VERGE, ground.YARD]) & (Q != ground.ESTIMATED), 0.6)
-out["road"], out["green"], out["shaded"] = some(sunny & deep(S == ground.ROAD, 1), 60), some(sunny & lawn, 60), some(shade & lawn, 60)
+# What the city's surface map calls paved or planted, in yards with no plant over them
+from seattle import export  # noqa: E402
+
+map_, plants = export.read_part("objects")[1]["surface_kind"], export.read_part("greenery")[1]
+kind, clear = np.kron(map_, np.ones((2, 2), np.uint8)), np.ones_like(S, bool)
+for name in ("low", "crowns"):
+    for q in plants[name]:
+        clear[np.ix_(np.abs(z - q[1]) < 0.8, np.abs(x - q[0]) < 0.8)] = False
+grass = lawn & deep(kind == 5, 0.6)
+out["road"], out["green"], out["shaded"] = some(sunny & deep(S == ground.ROAD, 1), 60), some(sunny & grass, 60), some(shade & grass, 60)
 
 # Overlays
 n = len(x)
@@ -242,4 +251,6 @@ got = both()[1]
 yes, no = np.zeros(H.shape, bool), np.zeros(H.shape, bool)
 yes[tuple(got.cells[got.reached].T)] = no[tuple(got.cells[~got.reached].T)] = True
 out["gets"], out["stuck"] = some(deep(yes, 0.2) & bare, 80), some(deep(no, 0.2) & bare & (label == 1), 80)
+for name, kinds in (("paved_yard", (3, 4)), ("lawn", (5,))):
+    out[name] = some(sunny & clear & lawn & deep(np.isin(kind, kinds), 1), 60)
 print(json.dumps(out))
