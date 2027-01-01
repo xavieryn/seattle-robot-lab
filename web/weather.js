@@ -38,6 +38,9 @@ export function snowfall(seconds, state) {
   return min(1, sum / BUILD);
 }
 
+// Dead leaves on the ground, 0 to 1, by date: they come down from the end of September, most lie there in November, and by March they are gone. A guess, for the look only.
+export function leaves(date) { const [month, day] = date.split('-').map(Number), at = month + (day - 1) / 31; return at >= 9.7 ? at < 11.4 ? ease((at - 9.7) / 1.5) : 1 - .5 * ease((at - 11.4) / 1.6) : .5 * ease((3.5 - at) / 2.5); }
+
 // How deep water can stand on a square grid of whole heights before it runs over the edge of the grid (priority flood, Barnes 2014)
 export function pools(heights, n) {
   const level = Int32Array.from(heights), most = level.reduce((a, b) => max(a, b), 0), first = new Int32Array(most + 1).fill(-1), next = new Int32Array(n * n).fill(-1), done = new Uint8Array(n * n);

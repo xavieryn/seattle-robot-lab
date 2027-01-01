@@ -253,6 +253,13 @@ def test_drains(made, g):
     drains = [f["geometry"] for n in ("basins", "inlets") for f in fetch.layer(n) if inside(f["geometry"].x, f["geometry"].y)]
     assert sorted((round(p.x, 2), round(p.y, 2)) for p in drains) == sorted((round(float(x), 2), round(float(z), 2)) for x, z, *_ in arrays["drains"])
     assert np.hypot(*(arrays["drains"][:, 4:6] - arrays["drains"][:, :2]).T).max() < 1.0
+    for (*_, turn, kind, x, z, w, d), told in zip(arrays["drains"].astype(float), facts["drains"]):  # whole on the road, and hard by the curb
+        if told["gutter_m"] <= objects.GUTTER_REACH:
+            u, v = np.array([np.cos(turn), -np.sin(turn)]), np.array([np.sin(turn), np.cos(turn)])
+            lies = lambda grow: [g.S[int((z + a * u[1] + b * v[1] - frame.BLOCK[1]) / 0.05), int((x + a * u[0] + b * v[0] - frame.BLOCK[0]) / 0.05)] == ground.ROAD
+                                 for a in np.linspace(-w / 2, w / 2, 9) for b in np.linspace(-d / 2 - grow, d / 2 + grow, 9)]
+            assert all(lies(0)) and not all(lies(0.3))
+            assert told["moved"] > 0
     road = g.S == ground.ROAD  # the distance to the road's edge, worked out on the grid
     from scipy.ndimage import distance_transform_edt
     edge = np.where(road, distance_transform_edt(np.pad(road, 1, mode="edge"))[1:-1, 1:-1], distance_transform_edt(~road)) * 0.05

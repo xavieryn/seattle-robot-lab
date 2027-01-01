@@ -28,6 +28,9 @@ TREE = 3.0  # metres: the lowest yard tree; the narrowest is 1.5 m
 WIDEST = (1.2, 0.45)  # a crown reaches no farther from its top than this, in metres and in shares of its height
 DENSE = 0.1  # a crown that let less than this share of the points reach the ground in mid-April had leaves: a guess
 DIP = 0.75  # metres: a dip less deep than this between two tops is one crown
+HEDGE = (0.5, 1.0, 2.0)  # metres: half the width of a clipped hedge, where it must have ended, how far along it we look
+EVEN = 0.25  # the top of a hedge goes up and down by less than this share of its height
+POINTED, NARROW, TAPERED = 0.65, 1.6, 0.35  # a dense crown is drawn as a conifer if its top is so much narrower than its foot: guesses
 PLANT, UNKNOWN = 0, 1
 Found = namedtuple("Found", "low trees crowns counts")
 
@@ -121,6 +124,62 @@ def _low(g, p):
     return np.array(rows, float).reshape(-1, 6)
 
 
+def _hedges(low):
+    """Strips of low plants that look clipped: straight, as wide as a hedge, with an even top and nothing beside them.
+
+    Returns x and z of the middle, the direction, the length and the width.
+    """
+    p = low[low[:, 4] == PLANT]
+    if not len(p):
+        return []
+    at = np.floor(p[:, :2] / CELL + 1e-3).astype(int)
+    at -= at.min(0) - 6
+    high = np.zeros(at.max(0) + 7)
+    high[tuple(at.T)] = p[:, 2]
+    a, b = (v.ravel() for v in np.mgrid[-6:7, -6:7])
+    near = high[at[:, :1] + a, at[:, 1:] + b]
+    there = (near > 0).astype(float)
+    best, turn = np.zeros(len(p)), np.zeros(len(p))
+    half, end, reach = HEDGE
+    for t in np.radians(np.arange(0, 180, 7.5)):
+        along, across = (a * np.cos(t) + b * np.sin(t)) * CELL, (b * np.cos(t) - a * np.sin(t)) * CELL
+        for shift in (-CELL / 2, 0, CELL / 2):
+            off = np.abs(across - shift)
+            inside, beside = (np.abs(along) <= reach) & (off <= half), (np.abs(along) <= reach) & (off >= end) & (off <= end + 0.75)
+            n = np.maximum(there @ inside, 1)
+            mean = near @ inside / n
+            uneven = np.sqrt(np.maximum(near**2 @ inside / n - mean**2, 0))
+            full, free = there @ inside / inside.sum(), 1 - there @ beside / beside.sum()
+            fits = (full > 0.85) & (free > 0.8) & (uneven < EVEN * mean)
+            score = np.where(fits, full + free - 2 * uneven / np.maximum(mean, 0.1), 0)
+            turn, best = np.where(score > best, t, turn), np.maximum(best, score)
+    mask = np.zeros(high.shape, bool)
+    mask[tuple(at.T)] = best > 0
+    label = ndimage.label(mask, np.ones((3, 3)))[0][tuple(at.T)]
+    found = []
+    for k in range(1, label.max() + 1):
+        its = label == k
+        if its.sum() < 5:
+            continue
+        t = 0.5 * np.arctan2(np.sin(2 * turn[its]).sum(), np.cos(2 * turn[its]).sum())
+        way, side = np.array([np.cos(t), np.sin(t)]), np.array([-np.sin(t), np.cos(t)])
+        middle = p[its, :2].mean(0)
+        u, v = ((p[:, :2] - middle) @ d for d in (way, side))
+        ahead = np.abs(u[its]).max() + CELL  # the last cells of a strip have less beside them to go by; the page stops where the plant stops
+        wide = float(np.clip(((np.abs(u) < ahead) & (np.abs(v) < 1)).sum() * CELL**2 / (2 * ahead), 0.6, 1.4))
+        if 2 * ahead >= LINE_LONG:
+            found.append([round(float(c), 2) for c in (*middle, t, 2 * ahead, wide)])
+    return found
+
+
+def _taper(q):
+    """How wide the top quarter of a crown is, as a share of its lower half: small for a cone, near 1 for a column."""
+    f = (q[:, 3] - q[:, 3].min()) / max(np.ptp(q[:, 3]), 0.1)
+    off = np.hypot(*(q[:, :2] - np.median(q[f > 0.8, :2], 0)).T)
+    top, foot = off[f > 0.75], off[f < 0.5]
+    return float(np.percentile(top, 80) / max(np.percentile(foot, 80), 0.1)) if min(len(top), len(foot)) >= 5 else 1.0
+
+
 def _tops(high):
     """Parts a canopy into crowns: each cell joins the top above it, unless that is too far off for a tree of its height.
 
@@ -195,7 +254,7 @@ def _trees(g, p, listed):
             continue
         cells += [(*spots[u, v], least[u, v], min(top[u, v], height), len(found)) for u, v in np.argwhere(its) if least[u, v] < height]
         found.append(dict(x=round(float(foot[0]), 2), z=round(float(foot[1]), 2), height=round(height, 2), crown_m=round(float(wide), 2),
-                          leaves_from=round(float(np.percentile(q[:, 3], 5)), 2), points=len(q)))
+                          leaves_from=round(float(np.percentile(q[:, 3], 5)), 2), points=len(q), taper=round(_taper(q), 2)))
     tall = np.array([t.height for t in listed])
     for x, z, r in stems:
         spill &= np.hypot(spots[:, :, 0] - x, spots[:, :, 1] - z) > r - CELL / 2
@@ -222,6 +281,7 @@ def _leaves(points, g, trees, listed):
     index = cKDTree(points[:, :2])
     for t in trees:
         t["evergreen"] = _dense(points, g, t["x"], t["z"], 0.4 * t["crown_m"], index)
+        t["conifer"] = t["evergreen"] and bool(t["taper"] < TAPERED or t["taper"] < POINTED and t["height"] > NARROW * t["crown_m"])
     known = [(t.evergreen, _dense(points, g, t.x, t.z, min(0.4 * t.crown_m, 2.5), index)) for t in listed if t.height_from == "LiDAR"]
     return dict(evergreen=sum(e for e, _ in known), found=sum(e and d for e, d in known),
                 bare=sum(not e for e, _ in known), wrong=sum(d and not e for e, d in known))
@@ -282,7 +342,7 @@ def export(block):
     scrub = shapely.union_all([f["geometry"] for f in fetch.layer("surfaces") if f["attributes"]["POLLUT_TYPE"] == "Trees/Scrub"])
     recorded = np.array([f["geometry"].coords[0][:2] for f in fetch.layer("more_trees")]).reshape(-1, 2)
     facts = dict(
-        label="measured shape, kind guessed", cell=CELL, trees=found.trees, evergreen_guess=guess,
+        label="measured shape, kind guessed", cell=CELL, trees=found.trees, evergreen_guess=guess, hedges=_hedges(low),
         plants=len(np.unique(low[low[:, 4] == PLANT, 3])), plant_cells=int((low[:, 4] == PLANT).sum()),
         unknown=len(np.unique(low[low[:, 4] == UNKNOWN, 3])), unknown_cells=int((low[:, 4] == UNKNOWN).sum()),
         on_measured_ground=round(float((g.Q[tuple(at)] == ground.MEASURED).mean()), 2) if len(low) else 0,
@@ -302,11 +362,13 @@ def limits(facts):
         ("yard-trees", "Yard trees",
          f"{len(t)} trees that are not on the city's list are drawn where the laser saw a crown of 3 m or higher. Place, height and the outline "
          f"of the crown are measured, in cells of {facts['cell']} m; where one crown ends and the next begins is our rule. The kind is guessed: "
-         f"{sum(k['evergreen'] for k in t)} are drawn as evergreen because their crown hid the ground. That guess is weak: on the city's list it finds {guess['found']} of "
+         f"{sum(k['evergreen'] for k in t)} are drawn as evergreen because their crown hid the ground, {sum(k['conifer'] for k in t)} of these as conifers because the top is pointed, which nobody could check here: the city lists too few conifers. That guess is weak: on the city's list it finds {guess['found']} of "
          f"{guess['evergreen']} evergreens and wrongly picks {guess['wrong']} of {guess['bare']} other trees. Trunks, branches and leaves are made up. {facts['in_city_scrub']} of the {len(t)} stand where the "
          f"city's surface map says trees or scrub; the city's larger tree list has {facts['in_more_trees']} of them. Nobody checked them on the ground."),
         ("low-plants", "Hedges and bushes",
-         f"{facts['plants']} low plants ({facts['plant_cells'] * area:.0f} m2): the shape is measured, the kind is guessed. Up to 2.5 m high, or 3 m where nothing "
+         f"{facts['plants']} low plants ({facts['plant_cells'] * area:.0f} m2): the place, the outline and the height are measured, the kind is guessed. They are drawn as round "
+         f"bushes that fill the outline and stay under the laser's height in each cell; the single bushes, their leaves and colours are made up. "
+         f"{len(facts['hedges'])} straight strips with an even top are drawn as clipped hedges: our rule. Up to 2.5 m high, or 3 m where nothing "
          f"is above. Some may be fences, steps or things left in a yard. Where the ground itself is estimated their height is less "
          f"sure: {facts['on_measured_ground']:.0%} of the cells stand on measured ground. Smooth things and all low things on drives and "
          "parking lots are left out, because parked cars look like that."),

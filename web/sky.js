@@ -4,13 +4,14 @@ import { aims, illuminance, moon, scatter, starry, sun } from './sun.js';
 import { weatherAt } from './weather.js';
 
 const SUN = 7, BOOST = 2.5; // strength of the sun outside the air on the page's own scale; what light scattered more than once adds to the sky (a guess)
-const NIGHT = [.036, .044, .064], MOON = [.34, .40, .52]; // the glow of a city sky, and a full moon high up: brighter than true beside the day, so that the night can be read
+const NIGHT = [.082, .090, .108], MOON = [.34, .40, .52]; // the glow of a city sky from all sides, nearly grey and without a source one can see, and a full moon high up: brighter than true beside the day, so that the night can be read. Warm light comes from lamps and windows only
 const SEES = { clear: 11000, overcast: 7000, rain: 2200, fog: 260, snowfall: 900 }; // metres one can see: guesses
-const TWICE = [.72, .97, 1.35];
+const TWICE = [.72, .97, 1.35], OPEN = .86, SNOWED = .64; // how wide the eye is open: less so when snow lies everywhere, or all of it would be one flat white
 const { min, max, abs, sqrt } = Math, mix = (a, b, t) => a + (b - a) * t, step = (a, b, x) => { const t = max(0, min(1, (x - a) / (b - a))); return t * t * (3 - 2 * t); }, bright = c => .2126 * c[0] + .7152 * c[1] + .0722 * c[2];
 
 // How the robot would sense in this hour and weather. Clear-day values for now, whatever the settings say.
-export const senses = () => ({ modelled: false, note: 'not modelled yet', people_m: 30, cars_m: 50, curbs_m: 8, height_noise_m: .01, missed: 0, false_alarms: 0 }); // guesses
+export const senses = (state, dark = 0) => ({ camera: { noise: .03 + .1 * dark, gain: 1 + .8 * dark }, // share of the brightness, and how much longer it exposes at night
+  modelled: false, note: 'not modelled yet', people_m: 30, cars_m: 50, curbs_m: 8, height_noise_m: .01, missed: 0, false_alarms: 0 }); // guesses
 
 const AIR = `
   const float GROUND = 6360., TOP = 6420.; const vec3 THIN = vec3(5.802e-3, 13.558e-3, 33.1e-3), OZONE = vec3(.65e-3, 1.881e-3, .085e-3); const float DUST = 3.0e-3;
@@ -46,7 +47,7 @@ export function sky(world) {
   const { THREE, scene, camera, renderer, haze, state, phone, redraw, random } = world, V = THREE.Vector3, flat = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1), sheet = new THREE.PlaneGeometry(2, 2);
   THREE.ShaderChunk.tonemapping_pars_fragment = THREE.ShaderChunk.tonemapping_pars_fragment.replace(/vec3 CustomToneMapping\(.*?\}/, TONE);
   const light = new THREE.DirectionalLight(); light.castShadow = true; light.shadow.normalBias = .05; light.shadow.bias = -.0003; light.shadow.radius = 1.6; scene.add(light, light.target);
-  scene.fog = new THREE.FogExp2(haze, .0002); scene.background = null; renderer.toneMapping = THREE.CustomToneMapping; renderer.toneMappingExposure = .86;
+  scene.fog = new THREE.FogExp2(haze, .0002); scene.background = null; renderer.toneMapping = THREE.CustomToneMapping; renderer.toneMappingExposure = OPEN;
 
   // Noise for clouds: four sheets that repeat, from the seed
   const wide = 256, grain = new Uint8Array(wide * wide * 4); for (let c = 0; c < 4; c++) { const r = random(31 + c), sum = new Float32Array(wide * wide); for (const [cells, weight] of [[6, .5], [13, .27], [29, .15], [61, .08]]) { const dots = Float32Array.from({ length: cells * cells }, r); for (let i = 0; i < wide; i++) for (let j = 0; j < wide; j++) { const y = i / wide * cells, x = j / wide * cells, a = y | 0, b = x | 0, v = step(0, 1, y - a), u = step(0, 1, x - b), q = (k, l) => dots[k % cells * cells + l % cells]; sum[i * wide + j] += weight * mix(mix(q(a, b), q(a, b + 1), u), mix(q(a + 1, b), q(a + 1, b + 1), u), v); } } sum.forEach((v, k) => { grain[k * 4 + c] = max(0, min(255, (v - .5) * 420 + 128)); }); }
@@ -66,16 +67,16 @@ export function sky(world) {
   stars.frustumCulled = false; stars.renderOrder = 6; scene.add(stars);
 
   // Rain and snow: a box of drops that stays around the camera and wraps, so nothing is moved here but a clock
-  const fall = { value: 0 }, air = { value: new V() };
+  const fall = { value: 0 }, air = { value: new V() }, high = { value: 0 }; // high: the camera above the ground. From up there single drops are too fine to see, and haze does their work
   function drops(count, box, look) {
     const g = new THREE.InstancedBufferGeometry(), q = random(count + 3); g.setAttribute('position', new THREE.Float32BufferAttribute([-1, 0, 0, 1, 0, 0, 1, 1, 0, -1, 1, 0], 3)); g.setIndex([0, 1, 2, 0, 2, 3]); g.setAttribute('seed', new THREE.InstancedBufferAttribute(Float32Array.from({ length: count * 4 }, q), 4)); g.instanceCount = 0;
-    const m = new THREE.Mesh(g, new THREE.ShaderMaterial({ transparent: true, depthWrite: false, side: THREE.DoubleSide, uniforms: { fall, air, box: { value: new V(...box) }, tall: { value: 1 } }, vertexShader: `attribute vec4 seed; uniform vec3 box; uniform float fall, tall; varying vec2 vAt; varying float vSee; void main() { ${look.move}
-      vec3 home = fract(seed.xyz + go / box - cameraPosition / box) - .5, p = cameraPosition + home * box; vec3 to = p - cameraPosition; float far = length(to); vAt = vec2(position.x, position.y * 2. - 1.); vSee = (1. - smoothstep(.36, .5, max(abs(home.x), max(abs(home.y), abs(home.z))))) * smoothstep(.5, 1.6, far); ${look.place} gl_Position = projectionMatrix * viewMatrix * vec4(p, 1.); }`,
+    const m = new THREE.Mesh(g, new THREE.ShaderMaterial({ transparent: true, depthWrite: false, side: THREE.DoubleSide, uniforms: { fall, air, high, box: { value: new V(...box) } }, vertexShader: `attribute vec4 seed; uniform vec3 box; uniform float fall, high; varying vec2 vAt; varying float vSee; void main() { ${look.move}
+      vec3 home = fract(seed.xyz + go / box - cameraPosition / box) - .5, p = cameraPosition + home * box; vec3 to = p - cameraPosition; float far = length(to); vAt = vec2(position.x, position.y * 2. - 1.); vSee = (1. - smoothstep(.36, .5, max(abs(home.x), max(abs(home.y), abs(home.z))))) * smoothstep(.5, 1.6, far) * mix(1., ${look.aloft}, smoothstep(6., 45., high)); ${look.place} gl_Position = projectionMatrix * viewMatrix * vec4(p, 1.); }`,
       fragmentShader: `uniform vec3 air; varying vec2 vAt; varying float vSee; void main() { ${look.paint}\n#include <tonemapping_fragment>\n#include <colorspace_fragment>\n}` }));
-    m.frustumCulled = false; m.renderOrder = 8; m.visible = false; scene.add(m); return { m, count };
+    m.frustumCulled = false; m.renderOrder = 8; m.visible = false; m.onBeforeRender = (_, __, c) => { const [x, z] = [c.position.x + world.mid[0], c.position.z + world.mid[1]]; high.value = max(0, c.position.y - (world.inside([x, z]) ? world.up(x, z) : 0)); m.material.uniformsNeedUpdate = true; }; scene.add(m); return { m, count };
   }
-  const streak = (width, long, strong) => ({ move: 'vec3 lean = vec3(.9, -9., .35); float pace = .85 + .3 * seed.w; vec3 go = lean * pace * fall;', place: `vec3 along = normalize(lean), side = normalize(cross(along, to)); p += side * position.x * ${width} * max(1., far * .09) - along * position.y * ${long};`, paint: `float a = (1. - vAt.x * vAt.x) * (1. - vAt.y * vAt.y) * vSee * ${strong}; gl_FragColor = vec4(air * 1.5, a);` });
-  const flake = (size2, strong) => ({ move: 'vec3 go = vec3(.5, -1.1 - .5 * seed.w, .2) * fall + .25 * vec3(sin(fall * 1.3 + seed.x * 40.), 0., cos(fall * 1.1 + seed.z * 40.));', place: `vec3 side = normalize(cross(vec3(0., 1., 0.), to)), up = normalize(cross(to, side)); float s = ${size2} * (.6 + .8 * seed.y) * max(1., far * .07); p += side * position.x * s + up * vAt.y * s;`, paint: `float a = (1. - smoothstep(.25, 1., length(vAt))) * vSee * ${strong}; gl_FragColor = vec4(air * 1.9, a);` });
+  const streak = (width, long, strong) => ({ aloft: '.0', move: 'vec3 lean = vec3(.9, -9., .35); float pace = .85 + .3 * seed.w; vec3 go = lean * pace * fall;', place: `vec3 along = normalize(lean), side = normalize(cross(along, to)); p += side * position.x * ${width} * max(1., far * .09) - along * position.y * ${long};`, paint: `float a = (1. - vAt.x * vAt.x) * (1. - vAt.y * vAt.y) * vSee * ${strong}; gl_FragColor = vec4(air * 1.5, a);` });
+  const flake = (size2, strong) => ({ aloft: '.35', move: 'vec3 go = vec3(.5, -1.1 - .5 * seed.w, .2) * fall + .25 * vec3(sin(fall * 1.3 + seed.x * 40.), 0., cos(fall * 1.1 + seed.z * 40.));', place: `vec3 side = normalize(cross(vec3(0., 1., 0.), to)), up = normalize(cross(to, side)); float s = ${size2} * (.6 + .8 * seed.y) * max(1., far * .07); p += side * position.x * s + up * vAt.y * s;`, paint: `float a = (1. - smoothstep(.25, 1., length(vAt))) * vSee * ${strong}; gl_FragColor = vec4(air * 1.9, a);` });
   const less = phone ? .4 : 1, rain = [drops(9000 * less | 0, [26, 14, 26], streak('.0032', '.42', '.34')), drops(9000 * less | 0, [170, 70, 170], streak('.006', '1.5', '.16'))], flakes = [drops(8000 * less | 0, [22, 12, 22], flake('.011', '.85')), drops(9000 * less | 0, [150, 70, 150], flake('.022', '.6'))];
 
   // The light of the clear sky by the height of the sun: straight up, and low down beside the sun
@@ -89,9 +90,11 @@ export function sky(world) {
   // three.js mixes the haze in after the tone curve, so the haze goes through the same curve here
   const shown = c => { const v = c.map(q => q * renderer.toneMappingExposure), low = min(.032, min(...v) * .3), w = v.map(q => q - low), most = max(...w), peak = 1 - .0576 / (most - .52); return most < .76 ? w : w.map(q => mix(peak, q * peak / most, 1 / (.15 * (most - peak) + 1))); };
 
-  function tick(all = false) {
+  let drawn = 0; // pictures since the light was last worked out anew
+  function tick(all = false, busy = false) { // busy: the clock runs, so what is heavy may wait for the next picture
     const s = sun(state.date, state.hour), m = moon(state.date, state.hour), w = weatherAt(state, world.clock.seconds), q = row(s.height), { cloud } = w, h = s.height;
     world.weather = w; world.wet = w.wet; world.sun.direction.set(...s.direction); world.sun.dark = 1 - step(-6, 3, h - 2.5 * cloud);
+    world.exposure = world.snowy() && world.deep() > 0 ? OPEN + (SNOWED - OPEN) * min(1, world.deep() / .01) * (1 - .6 * world.sun.dark) : OPEN; renderer.toneMappingExposure = world.exposure * (world.eye ?? 1);
     // The eye gets used to the dark: what is a thousand times darker looks a few times darker
     const gain = (max(q.e, noon * 6e-5) / noon) ** -.56, full = step(0, .9, cloud), night = 1 - step(-10, 1, h);
     const grey = noon * (max(q.e, noon * 1e-4) / noon) ** .46 * .23 + bright(NIGHT) * 1.3 * night, warm = step(-3, 8, h); // under clouds, about a third of the light gets through
@@ -105,16 +108,16 @@ export function sky(world) {
     // One lamp: the sun, and at night the moon. Its shadows are drawn again when it has moved a quarter of a degree: at the foot of a 10 m wall they moved 4 cm
     const day = h > -2, from = day ? s.direction : m.direction, clearness = 1 - full, power = day ? u.sunlight.value : lit.set(...MOON).multiplyScalar(glow * (1 - step(-7, -3, h))), most = max(power.x, power.y, power.z) * clearness;
     light.intensity = most; if (most > 0) light.color.setRGB(power.x * clearness / most, power.y * clearness / most, power.z * clearness / most, THREE.LinearSRGBColorSpace);
-    if (most > .002 && (all || lit.set(...from).angleTo(then.lamp) > .0044)) {
+    drawn++; const shade = most > .002 && (all || lit.set(...from).angleTo(then.lamp) > .0044); if (shade && !(busy && drawn < 2)) { drawn = 0;
       then.lamp.set(...from); world.lamp = then.lamp; light.position.copy(then.lamp).multiplyScalar(300); const box = aims(from, 86, -4, 62), c = light.shadow.camera; Object.assign(c, { left: box.left, right: box.right, top: box.top, bottom: box.bottom, near: max(1, box.near), far: box.far }); c.updateProjectionMatrix(); light.shadow.normalBias = mix(.17, .10, step(8, 45, h)); renderer.shadowMap.needsUpdate = true;
     }
     // Light from the whole sky
     if (all || u.toSun.value.angleTo(then.sky ?? u.toMoon.value) > .004) { draw(clearPass, clear); (then.sky ??= new V()).copy(u.toSun.value); }
     const level = bright(cool) + bright(q.top) * gain * (1 - full) + grey * full + .01, moved = u.toSun.value.angleTo(then.sun);
-    if (all || moved > (abs(h) < 12 ? .02 : .06) && h > -16 || abs(full - then.cloud) > .04 || abs(u.thick.value - then.thick) > .05 || !target || h < -16 && then.sun.y > -.27) {
+    if (all || !(busy && drawn < 1) && (moved > (abs(h) < 12 ? .02 : .06) && h > -16 || abs(full - then.cloud) > .04 || abs(u.thick.value - then.thick) > .05 || h < -16 && then.sun.y > -.27) || !target) { drawn = 0;
       const ground = bright(power.toArray()) * clearness * max(.03, from[1]) + 3 * level / 2; u.floorColour.value.set(.30, .28, .24).multiplyScalar(ground / 3.14 * (world.snowy() ? 2 : .75)); draw(aroundPass, around); target = prefilter.fromEquirectangular(around.texture, target); scene.environment = target.texture; then.sun.copy(u.toSun.value); then.cloud = full; then.thick = u.thick.value; then.level = level;
     }
-    scene.environmentIntensity = level / then.level * mix(world.snowy() ? 2.2 : 1.25, 1, max(full, night)); // what walls and snow throw back into the shade, which nothing here works out: a guess
+    scene.environmentIntensity = level / then.level * mix(mix(world.snowy() ? 2.4 : 1.25, 1, full), 2.6, night); // the glow of the city at night, and what walls and snow throw back into the shade, which nothing here works out: a guess
     // In the air. It falls as fast as in life, also when the clock runs faster
     fall.value += max(0, world.clock.seconds - before) / max(1, state.clockSpeed); before = world.clock.seconds; const some = state.detail === 'high';
     for (const [list, much] of [[rain, w.rain], [flakes, w.snow]]) for (const { m, count } of list) { m.visible = some && much > .01; m.geometry.instanceCount = count * much | 0; }
@@ -127,5 +130,7 @@ export function sky(world) {
     stars.material.uniforms.dense.value = ratio; tick(true); renderer.shadowMap.needsUpdate = true;
   }
   for (const o of [dome, stars, ...[...rain, ...flakes].map(q => q.m)]) o.userData.air = true; // not things that stand on the ground
-  return { dress, tick() { timed(); tick(); } };
+  // What is hidden now gets its program now, or the first night and the first rain would hold the picture up
+  renderer.compile(scene, camera);
+  return { dress, tick() { timed(); tick(false, state.clockSpeed > 0); } };
 }

@@ -1,0 +1,768 @@
+{
+ "notice": "Contains information from OpenStreetMap, © OpenStreetMap contributors, made available under the Open Database License (ODbL) 1.0. https://www.openstreetmap.org/copyright",
+ "url": "https://overpass-api.de/api/interpreter",
+ "query": "[out:json][timeout:60][bbox:47.6266006,-122.3558305,47.6283994,-122.3531695];way[\"highway\"~\"^(residential|unclassified|tertiary|secondary|primary|service|living_street)$\"];out body geom;",
+ "time": "2027-01-01T05:17:13+00:00",
+ "data_of": "2027-01-01T05:16:18Z",
+ "count": 21,
+ "elements": [
+  {
+   "type": "way",
+   "id": 6394125,
+   "geometry": [
+    {
+     "lat": 47.6280624,
+     "lon": -122.356697
+    },
+    {
+     "lat": 47.6280628,
+     "lon": -122.3565812
+    },
+    {
+     "lat": 47.6280663,
+     "lon": -122.3554517
+    },
+    {
+     "lat": 47.6280665,
+     "lon": -122.3553827
+    }
+   ],
+   "tags": {
+    "highway": "residential",
+    "lanes": "2",
+    "maxspeed": "20 mph",
+    "name": "Ward Street",
+    "sidewalk:both": "separate"
+   }
+  },
+  {
+   "type": "way",
+   "id": 8027500,
+   "geometry": [
+    {
+     "lat": 47.627985,
+     "lon": -122.3540068
+    },
+    {
+     "lat": 47.627968,
+     "lon": -122.3527674
+    },
+    {
+     "lat": 47.6279681,
+     "lon": -122.352694
+    },
+    {
+     "lat": 47.6279673,
+     "lon": -122.3514736
+    },
+    {
+     "lat": 47.6279665,
+     "lon": -122.3501717
+    },
+    {
+     "lat": 47.6279818,
+     "lon": -122.3488559
+    },
+    {
+     "lat": 47.6279843,
+     "lon": -122.348761
+    },
+    {
+     "lat": 47.6280105,
+     "lon": -122.3477385
+    },
+    {
+     "lat": 47.6280205,
+     "lon": -122.3476642
+    },
+    {
+     "lat": 47.6280386,
+     "lon": -122.3475303
+    }
+   ],
+   "tags": {
+    "dual_carriageway": "yes",
+    "highway": "residential",
+    "lanes": "1",
+    "maxspeed": "20 mph",
+    "name": "Ward Street",
+    "oneway": "yes",
+    "parking:left": "no",
+    "parking:left:restriction": "no_stopping",
+    "parking:right": "yes",
+    "parking:right:orientation": "parallel",
+    "sidewalk:left": "no",
+    "sidewalk:right": "separate",
+    "surface": "concrete"
+   }
+  },
+  {
+   "type": "way",
+   "id": 8027501,
+   "geometry": [
+    {
+     "lat": 47.6281254,
+     "lon": -122.354078
+    },
+    {
+     "lat": 47.6281758,
+     "lon": -122.354077
+    },
+    {
+     "lat": 47.6288815,
+     "lon": -122.3540623
+    },
+    {
+     "lat": 47.6289436,
+     "lon": -122.3540614
+    },
+    {
+     "lat": 47.6290018,
+     "lon": -122.3540614
+    },
+    {
+     "lat": 47.629715,
+     "lon": -122.3540657
+    },
+    {
+     "lat": 47.629764,
+     "lon": -122.3540605
+    }
+   ],
+   "tags": {
+    "highway": "residential",
+    "lanes": "2",
+    "maxspeed": "20 mph",
+    "name": "Warren Avenue North",
+    "sidewalk:both": "separate",
+    "surface": "sett"
+   }
+  },
+  {
+   "type": "way",
+   "id": 33728737,
+   "geometry": [
+    {
+     "lat": 47.6272903,
+     "lon": -122.355381
+    },
+    {
+     "lat": 47.6275222,
+     "lon": -122.3553817
+    },
+    {
+     "lat": 47.6279565,
+     "lon": -122.3553818
+    }
+   ],
+   "tags": {
+    "highway": "residential",
+    "lanes": "2",
+    "maxspeed": "20 mph",
+    "name": "1st Avenue North",
+    "sidewalk:both": "separate",
+    "surface": "cobblestone"
+   }
+  },
+  {
+   "type": "way",
+   "id": 33728741,
+   "geometry": [
+    {
+     "lat": 47.6264559,
+     "lon": -122.3541018
+    },
+    {
+     "lat": 47.6267388,
+     "lon": -122.3541011
+    },
+    {
+     "lat": 47.6271123,
+     "lon": -122.3540977
+    }
+   ],
+   "tags": {
+    "highway": "residential",
+    "lanes": "2",
+    "lit": "yes",
+    "maxspeed": "20 mph",
+    "name": "Warren Avenue North",
+    "sidewalk:both": "separate",
+    "surface": "sett"
+   }
+  },
+  {
+   "type": "way",
+   "id": 737212755,
+   "geometry": [
+    {
+     "lat": 47.6267409,
+     "lon": -122.3553767
+    },
+    {
+     "lat": 47.6267408,
+     "lon": -122.3552966
+    },
+    {
+     "lat": 47.6267389,
+     "lon": -122.3541716
+    },
+    {
+     "lat": 47.6267388,
+     "lon": -122.3541011
+    }
+   ],
+   "tags": {
+    "highway": "service"
+   }
+  },
+  {
+   "type": "way",
+   "id": 796774804,
+   "geometry": [
+    {
+     "lat": 47.6271874,
+     "lon": -122.3549193
+    },
+    {
+     "lat": 47.6272582,
+     "lon": -122.3549176
+    },
+    {
+     "lat": 47.6274984,
+     "lon": -122.3549131
+    },
+    {
+     "lat": 47.6275113,
+     "lon": -122.3549258
+    },
+    {
+     "lat": 47.6275165,
+     "lon": -122.3549404
+    },
+    {
+     "lat": 47.6275217,
+     "lon": -122.3549728
+    },
+    {
+     "lat": 47.6275238,
+     "lon": -122.3551003
+    }
+   ],
+   "tags": {
+    "highway": "service"
+   }
+  },
+  {
+   "type": "way",
+   "id": 796774805,
+   "geometry": [
+    {
+     "lat": 47.6275212,
+     "lon": -122.3552695
+    },
+    {
+     "lat": 47.6275216,
+     "lon": -122.3553093
+    },
+    {
+     "lat": 47.6275222,
+     "lon": -122.3553817
+    }
+   ],
+   "tags": {
+    "highway": "service"
+   }
+  },
+  {
+   "type": "way",
+   "id": 796774806,
+   "geometry": [
+    {
+     "lat": 47.6275238,
+     "lon": -122.3551003
+    },
+    {
+     "lat": 47.6275212,
+     "lon": -122.3552695
+    }
+   ],
+   "tags": {
+    "highway": "service",
+    "tunnel": "building_passage"
+   }
+  },
+  {
+   "type": "way",
+   "id": 900630669,
+   "geometry": [
+    {
+     "lat": 47.6284693,
+     "lon": -122.3553745
+    },
+    {
+     "lat": 47.6284699,
+     "lon": -122.3552993
+    },
+    {
+     "lat": 47.6284716,
+     "lon": -122.3550676
+    },
+    {
+     "lat": 47.6284614,
+     "lon": -122.3545736
+    },
+    {
+     "lat": 47.6284065,
+     "lon": -122.3545386
+    },
+    {
+     "lat": 47.6281581,
+     "lon": -122.3545302
+    },
+    {
+     "lat": 47.6281193,
+     "lon": -122.354529
+    }
+   ],
+   "tags": {
+    "highway": "service",
+    "oneway": "yes"
+   }
+  },
+  {
+   "type": "way",
+   "id": 920177961,
+   "geometry": [
+    {
+     "lat": 47.6281154,
+     "lon": -122.3487562
+    },
+    {
+     "lat": 47.6281175,
+     "lon": -122.3488615
+    },
+    {
+     "lat": 47.6281226,
+     "lon": -122.350161
+    },
+    {
+     "lat": 47.6281291,
+     "lon": -122.3514561
+    },
+    {
+     "lat": 47.6281291,
+     "lon": -122.3514629
+    },
+    {
+     "lat": 47.6281293,
+     "lon": -122.3514886
+    },
+    {
+     "lat": 47.6281403,
+     "lon": -122.3527099
+    },
+    {
+     "lat": 47.6281408,
+     "lon": -122.3527673
+    },
+    {
+     "lat": 47.6281254,
+     "lon": -122.354078
+    },
+    {
+     "lat": 47.6281245,
+     "lon": -122.3541397
+    },
+    {
+     "lat": 47.6281193,
+     "lon": -122.354529
+    },
+    {
+     "lat": 47.6281063,
+     "lon": -122.3551338
+    },
+    {
+     "lat": 47.6280763,
+     "lon": -122.3553204
+    },
+    {
+     "lat": 47.6280665,
+     "lon": -122.3553827
+    }
+   ],
+   "tags": {
+    "dual_carriageway": "yes",
+    "highway": "residential",
+    "lanes": "1",
+    "maxspeed": "20 mph",
+    "name": "Ward Street",
+    "oneway": "yes",
+    "parking:left": "no",
+    "parking:left:restriction": "no_stopping",
+    "parking:right": "yes",
+    "parking:right:orientation": "parallel",
+    "sidewalk:left": "no",
+    "sidewalk:right": "separate"
+   }
+  },
+  {
+   "type": "way",
+   "id": 920177962,
+   "geometry": [
+    {
+     "lat": 47.6280665,
+     "lon": -122.3553827
+    },
+    {
+     "lat": 47.6281344,
+     "lon": -122.3553807
+    },
+    {
+     "lat": 47.6284693,
+     "lon": -122.3553745
+    },
+    {
+     "lat": 47.6285344,
+     "lon": -122.3553729
+    },
+    {
+     "lat": 47.628864,
+     "lon": -122.3553671
+    },
+    {
+     "lat": 47.6288722,
+     "lon": -122.3553677
+    },
+    {
+     "lat": 47.6289508,
+     "lon": -122.3553653
+    },
+    {
+     "lat": 47.6292462,
+     "lon": -122.3553588
+    },
+    {
+     "lat": 47.6293823,
+     "lon": -122.3553569
+    },
+    {
+     "lat": 47.6294422,
+     "lon": -122.3553547
+    },
+    {
+     "lat": 47.6297583,
+     "lon": -122.3553483
+    }
+   ],
+   "tags": {
+    "highway": "residential",
+    "lanes": "2",
+    "maxspeed": "20 mph",
+    "name": "1st Avenue North",
+    "sidewalk:both": "separate"
+   }
+  },
+  {
+   "type": "way",
+   "id": 1072039883,
+   "geometry": [
+    {
+     "lat": 47.6264293,
+     "lon": -122.3553854
+    },
+    {
+     "lat": 47.6267409,
+     "lon": -122.3553767
+    },
+    {
+     "lat": 47.627124,
+     "lon": -122.35538
+    }
+   ],
+   "tags": {
+    "highway": "residential",
+    "lanes": "2",
+    "maxspeed": "20 mph",
+    "name": "1st Avenue North",
+    "sidewalk:both": "separate",
+    "surface": "cobblestone"
+   }
+  },
+  {
+   "type": "way",
+   "id": 1072039885,
+   "geometry": [
+    {
+     "lat": 47.6279565,
+     "lon": -122.3553818
+    },
+    {
+     "lat": 47.628009,
+     "lon": -122.3553815
+    },
+    {
+     "lat": 47.6280665,
+     "lon": -122.3553827
+    }
+   ],
+   "tags": {
+    "highway": "residential",
+    "lanes": "2",
+    "maxspeed": "20 mph",
+    "name": "1st Avenue North",
+    "sidewalk:both": "separate"
+   }
+  },
+  {
+   "type": "way",
+   "id": 1072039886,
+   "geometry": [
+    {
+     "lat": 47.627124,
+     "lon": -122.35538
+    },
+    {
+     "lat": 47.6271869,
+     "lon": -122.3553811
+    },
+    {
+     "lat": 47.6272588,
+     "lon": -122.355381
+    },
+    {
+     "lat": 47.6272903,
+     "lon": -122.355381
+    }
+   ],
+   "tags": {
+    "highway": "residential",
+    "lanes": "2",
+    "lit": "yes",
+    "maxspeed": "20 mph",
+    "name": "1st Avenue North",
+    "sidewalk:both": "separate"
+   }
+  },
+  {
+   "type": "way",
+   "id": 1072039887,
+   "geometry": [
+    {
+     "lat": 47.6280665,
+     "lon": -122.3553827
+    },
+    {
+     "lat": 47.6280466,
+     "lon": -122.3553147
+    },
+    {
+     "lat": 47.6280071,
+     "lon": -122.3551814
+    },
+    {
+     "lat": 47.6279886,
+     "lon": -122.3542169
+    }
+   ],
+   "tags": {
+    "dual_carriageway": "yes",
+    "highway": "residential",
+    "lanes": "1",
+    "maxspeed": "20 mph",
+    "name": "Ward Street",
+    "oneway": "yes",
+    "parking:left": "no",
+    "parking:left:restriction": "no_stopping",
+    "parking:right": "yes",
+    "parking:right:orientation": "parallel",
+    "sidewalk": "right"
+   }
+  },
+  {
+   "type": "way",
+   "id": 1072039888,
+   "geometry": [
+    {
+     "lat": 47.6279886,
+     "lon": -122.3542169
+    },
+    {
+     "lat": 47.627986,
+     "lon": -122.3540844
+    },
+    {
+     "lat": 47.627985,
+     "lon": -122.3540068
+    }
+   ],
+   "tags": {
+    "dual_carriageway": "yes",
+    "highway": "residential",
+    "lanes": "1",
+    "maxspeed": "20 mph",
+    "name": "Ward Street",
+    "oneway": "yes",
+    "parking:left": "no",
+    "parking:left:restriction": "no_stopping",
+    "parking:right": "yes",
+    "parking:right:orientation": "parallel",
+    "sidewalk": "right",
+    "surface": "cobblestone"
+   }
+  },
+  {
+   "type": "way",
+   "id": 1072039889,
+   "geometry": [
+    {
+     "lat": 47.6272709,
+     "lon": -122.3540957
+    },
+    {
+     "lat": 47.627596,
+     "lon": -122.3540904
+    },
+    {
+     "lat": 47.6279298,
+     "lon": -122.3540849
+    },
+    {
+     "lat": 47.6279503,
+     "lon": -122.354084
+    },
+    {
+     "lat": 47.627986,
+     "lon": -122.3540844
+    }
+   ],
+   "tags": {
+    "highway": "residential",
+    "lanes": "2",
+    "maxspeed": "20 mph",
+    "name": "Warren Avenue North",
+    "sidewalk:both": "separate",
+    "surface": "sett"
+   }
+  },
+  {
+   "type": "way",
+   "id": 1072039890,
+   "geometry": [
+    {
+     "lat": 47.6271123,
+     "lon": -122.3540977
+    },
+    {
+     "lat": 47.6271222,
+     "lon": -122.354097
+    },
+    {
+     "lat": 47.6271882,
+     "lon": -122.3540972
+    },
+    {
+     "lat": 47.6272499,
+     "lon": -122.3540955
+    },
+    {
+     "lat": 47.6272709,
+     "lon": -122.3540957
+    }
+   ],
+   "tags": {
+    "highway": "residential",
+    "lanes": "2",
+    "lit": "yes",
+    "maxspeed": "20 mph",
+    "name": "Warren Avenue North",
+    "sidewalk:both": "separate",
+    "surface": "asphalt"
+   }
+  },
+  {
+   "type": "way",
+   "id": 1297868976,
+   "geometry": [
+    {
+     "lat": 47.6271976,
+     "lon": -122.3567038
+    },
+    {
+     "lat": 47.6271967,
+     "lon": -122.3565892
+    },
+    {
+     "lat": 47.627191,
+     "lon": -122.3558925
+    },
+    {
+     "lat": 47.6271878,
+     "lon": -122.3554918
+    },
+    {
+     "lat": 47.6271869,
+     "lon": -122.3553811
+    },
+    {
+     "lat": 47.627187,
+     "lon": -122.3553007
+    },
+    {
+     "lat": 47.6271874,
+     "lon": -122.3549193
+    },
+    {
+     "lat": 47.6271881,
+     "lon": -122.3541681
+    },
+    {
+     "lat": 47.6271882,
+     "lon": -122.3540972
+    },
+    {
+     "lat": 47.6271881,
+     "lon": -122.3540441
+    },
+    {
+     "lat": 47.6271867,
+     "lon": -122.3528887
+    },
+    {
+     "lat": 47.6271866,
+     "lon": -122.352783
+    }
+   ],
+   "tags": {
+    "highway": "residential",
+    "lanes": "2",
+    "lit": "yes",
+    "maxspeed": "20 mph",
+    "name": "Aloha Street",
+    "sidewalk:both": "separate",
+    "surface": "asphalt"
+   }
+  },
+  {
+   "type": "way",
+   "id": 1572116186,
+   "geometry": [
+    {
+     "lat": 47.627596,
+     "lon": -122.3540904
+    },
+    {
+     "lat": 47.6275946,
+     "lon": -122.3540098
+    },
+    {
+     "lat": 47.6275953,
+     "lon": -122.3536063
+    }
+   ],
+   "tags": {
+    "highway": "service"
+   }
+  }
+ ]
+}

@@ -11,6 +11,8 @@
 | Buildings | `seattle/looks.py` (illustrative detail) | `web/buildings.js` |
 | Street objects | `seattle/objects.py`, `seattle/osm.py` | `web/objects.js` |
 | Hedges, bushes, yard trees | `seattle/greenery.py` | `web/greenery.js` |
+| Road paint, inferred | `seattle/markings.py` | `web/markings.js` |
+| What lies around the block, coarse | `seattle/beyond.py` | `web/beyond.js` |
 | Trees on the city's list | `seattle/things.py` | `web/trees.js` |
 | Where the robot gets | `seattle/reach.py` | `web/reach.js` |
 

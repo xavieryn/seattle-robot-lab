@@ -18,11 +18,11 @@ import shapely
 from scipy.interpolate import RegularGridInterpolator
 from scipy.ndimage import distance_transform_edt, maximum_filter
 
-from seattle import crowns, curbs, fetch, frame, greenery, ground, looks, objects, reach, seasons, things
+from seattle import beyond, crowns, curbs, fetch, frame, greenery, ground, looks, markings, objects, reach, seasons, things
 
 OUT = Path(__file__).resolve().parent.parent / "web" / "data"
 STEP = 0.002  # metres, of the heights in the file
-PARTS = {"looks": looks, "objects": objects, "greenery": greenery}  # detail, loaded after the plain block
+PARTS = {"looks": looks, "objects": objects, "greenery": greenery, "markings": markings, "beyond": beyond}  # detail, loaded after the plain block
 Block = namedtuple("Block", "g buildings trees points")
 STAMP = 16  # letters of the stamp at the end of every file
 ROOF, ROOF_FILLED, WALL = range(3)
@@ -523,7 +523,7 @@ def limits(g, houses, plants, stable):
              "The shape of trunks, branches and leaves is ours."),
         item("trunks", "Some trees stand in an odd place",
              f"The city's position puts {len(doubtful)} trunks on our road or sidewalk. We did not move them.", count=len(doubtful)),
-        item("missing", "Not here yet", "Parked cars, people and the robot itself. The city has no record of road paint here, so none is drawn."),
+        item("missing", "Not here yet", "Parked cars, people and the robot itself."),
         *(item(q["id"], q["title"], *_told(q)) for q in seasons.assumptions()),
         item("weather", "Sky and weather are worked out or guessed",
              "Sun, moon and their hours are worked out for this place and date. Clouds, the places of single stars, how far one sees in fog, how bright the night is, "
@@ -533,7 +533,9 @@ def limits(g, houses, plants, stable):
              "cameras and laser is not modelled yet. The robot's eye view is an illustration of what a small camera adds: grain, glare and drops, by our taste."),
         item("wear", "Wear, joints and puddles are ours",
              "Cracks, patches, oil, leaves, sidewalk joints and blades of grass are illustrative, and go with Buildings: Measured only or low detail. "
-             "Puddles stand where our measured ground has a dip that would hold water, which is an estimate: nobody saw them."),
+             "Puddles stand where our measured ground has a dip that would hold water, which is an estimate, and some on level pavement, which are made up. "
+             "Joints, ramps and yellow pads that show through thin snow and tyre tracks are illustrative: real snow of 2 cm may hide them. "
+             "Borders between surfaces are smoothed by up to about 20 cm in the picture only."),
         item("not_a_test", "This is a practice block",
              "It was used to build the method, so nothing here is a test result or a safety claim about a real sidewalk."),
     ]

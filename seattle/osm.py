@@ -1,11 +1,12 @@
-"""Street furniture that volunteers mapped in OpenStreetMap, for the block.
+"""Street furniture and streets that volunteers mapped in OpenStreetMap, for the block.
 
 © OpenStreetMap contributors, Open Database License (ODbL) 1.0, https://www.openstreetmap.org/copyright
 Kept apart from the city's layers: its own file, its own arrays. The copy in data/pinned stays until a
-refresh is asked for: python -m seattle.osm
+refresh is asked for: python -m seattle.osm things, or roads
 """
 import datetime
 import json
+import sys
 import urllib.parse
 
 from shapely.geometry import LineString, Point
@@ -14,6 +15,8 @@ from seattle import fetch, frame
 
 SERVER = "https://overpass-api.de/api/interpreter"
 FILE = fetch.PINNED_DIR / "osm.json"
+ROADS = fetch.PINNED_DIR / "osm_roads.json"  # asked for later, so a file of its own with its own time
+DRIVEN = "residential", "unclassified", "tertiary", "secondary", "primary", "service", "living_street"
 NOTICE = ("Contains information from OpenStreetMap, © OpenStreetMap contributors, made available under the "
           "Open Database License (ODbL) 1.0. https://www.openstreetmap.org/copyright")
 CREDIT = dict(name="OpenStreetMap", text="© OpenStreetMap contributors", licence="ODbL", url="https://www.openstreetmap.org/copyright")
@@ -36,13 +39,18 @@ def query(box):
     return f"[out:json][timeout:60][bbox:{south:.7f},{west:.7f},{north:.7f},{east:.7f}];({asked});out body geom;"
 
 
+def road_query(box):
+    west, south, east, north = box
+    return f'[out:json][timeout:60][bbox:{south:.7f},{west:.7f},{north:.7f},{east:.7f}];way["highway"~"^({"|".join(DRIVEN)})$"];out body geom;'
+
+
 def kind(tags):
     return next((name for name, want in WANTED.items() if all(tags.get(k) == v for k, v in want.items())), None)
 
 
-def download(file=FILE):
+def download(file=FILE, asked=None):
     """One question to the server. The answer replaces the pinned copy only when it is whole."""
-    asked = query(fetch.BOX)
+    asked = asked or query(fetch.BOX)
     answer = json.loads(fetch._open(f"{SERVER}?{urllib.parse.urlencode({'data': asked})}"))
     if "remark" in answer or "elements" not in answer:
         raise RuntimeError(f"Overpass: {answer.get('remark', 'no elements in reply')}")
@@ -50,6 +58,12 @@ def download(file=FILE):
     saved = dict(notice=NOTICE, url=SERVER, query=asked, time=datetime.datetime.now(datetime.UTC).isoformat(timespec="seconds"),
                  data_of=answer.get("osm3s", {}).get("timestamp_osm_base"), count=len(found), elements=found)
     fetch._replace(file, (json.dumps(saved, indent=1, ensure_ascii=False) + "\n").encode())
+
+
+def roads(file=ROADS):
+    """[(shape in block metres, tags, id)] of the streets cars use, and the record of the download."""
+    found, record = things(file)
+    return [(shape, tags, i) for _, shape, tags, i in found], record
 
 
 def things(file=FILE):
@@ -68,5 +82,6 @@ def things(file=FILE):
 
 
 if __name__ == "__main__":
-    download()
-    print(things()[1])
+    for name in sys.argv[1:] or ["things"]:
+        download(**dict(things={}, roads=dict(file=ROADS, asked=road_query(fetch.BOX)))[name])
+        print(name, dict(things=things, roads=roads)[name]()[1])

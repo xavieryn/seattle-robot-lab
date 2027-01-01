@@ -12,7 +12,8 @@ export function shell({ title, lead, state, change }) {
   document.body.append(main); canvas.setAttribute('aria-label', 'One block of Queen Anne in 3D');
   const say = make('output'), trip = make('p', { id: 'trip', hidden: true }), note = make('p', { id: 'note', hidden: true }), legend = make('div', { className: 'legend' }), settings = make('div'), more = make('div'); say.setAttribute('aria-live', 'polite');
   const fold = make('button', { id: 'fold', textContent: 'Close', onclick: () => open(false) }), open = on => { aside.hidden = !on; };
-  card.append(make('h1', { textContent: title }), make('p', { textContent: lead }), say, trip, note, legend); aside.append(fold, make('h2', { textContent: 'Advanced' }), settings, more);
+  const less = make('button', { id: 'less', textContent: 'Hide', onclick() { less.textContent = card.classList.toggle('less') ? 'Show' : 'Hide'; } });
+  card.append(less, make('h1', { textContent: title }), make('p', { textContent: lead }), say, trip, note, legend); aside.append(fold, make('h2', { textContent: 'Advanced' }), settings, more);
   const shows = {};
   const setting = (text, coming) => { const s = make('div', { className: 'setting' + (coming ? ' coming' : '') }, make('span', {}, text, ...(coming ? [make('em', { textContent: 'coming' })] : []))); settings.append(s); return s; };
   return {

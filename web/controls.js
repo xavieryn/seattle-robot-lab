@@ -47,9 +47,13 @@ export function controls({ ui, state, apply, act, photo, view, map }) {
   const undo = button('Undo', 'Undo (Ctrl or Cmd Z)', () => { const c = past.undo(); if (c) apply(c); }), redo = button('Redo', 'Redo (Shift and Ctrl or Cmd Z)', () => { const c = past.redo(); if (c) apply(c); }), reset = button('Reset', 'All settings as at the start; undo brings them back', () => { const all = {}; for (const [k, v] of Object.entries(decode(encode(state)).changes)) all[k] = get(view.first, k); commit(all); });
   fresh.push(() => { undo.disabled = !past.can.undo; redo.disabled = !past.can.redo; });
 
-  const bar = make('div', { id: 'bar' }, make('div', { className: 'line' }, play, clock, scrub, pick('Speed of the clock', SPEEDS, () => String(state.clockSpeed || speed), v => { speed = +v; apply({ clockSpeed: speed }); })),
-    make('div', { className: 'line' }, row('Season', [['summer', 'Summer'], ['winter', 'Winter']], () => state.season, v => commit(season(v))), pick('Weather', WEATHERS, () => state.changingWeather ? 'changing' : state.weather, v => commit(v === 'changing' ? { changingWeather: true } : { weather: v, changingWeather: false })), snow,
-      row('Camera', CAMERAS, () => state.camera, v => apply({ camera: v })), make('div', { className: 'row' }, ...Object.values(tools), go), make('div', { className: 'row' }, undo, redo, reset)));
+  // On a phone the second line is one of three groups
+  const TABS = [['weather', 'Weather'], ['view', 'View'], ['places', 'Delivery']], on = (tab, e) => { e.dataset.tab = tab; return e; }, tabs = make('div', { id: 'tabs', className: 'row' }, ...TABS.map(([k, text]) => button(text, `Show: ${text}`, () => open(k))));
+  function open(k) { bar.dataset.open = k; TABS.forEach(([name], i) => tabs.children[i].setAttribute('aria-pressed', String(name === k))); }
+  const bar = make('div', { id: 'bar' }, make('div', { className: 'line time' }, play, clock, scrub, pick('Speed of the clock', SPEEDS, () => String(state.clockSpeed || speed), v => { speed = +v; apply({ clockSpeed: speed }); })),
+    tabs, make('div', { className: 'line' }, on('weather', row('Season', [['summer', 'Summer'], ['winter', 'Winter']], () => state.season, v => commit(season(v)))), on('weather', pick('Weather', WEATHERS, () => state.changingWeather ? 'changing' : state.weather, v => commit(v === 'changing' ? { changingWeather: true } : { weather: v, changingWeather: false }))), on('weather', snow),
+      on('view', row('Camera', CAMERAS, () => state.camera, v => apply({ camera: v }))), on('places', make('div', { className: 'row' }, ...Object.values(tools), go)), on('places', make('div', { className: 'row' }, undo, redo, reset))));
+  open('weather');
 
   // Top: scenes, link, picture, keys
   const help = make('div', { id: 'keys', hidden: true }, make('b', { textContent: 'Keys' }), make('table', {}, ...KEYS.map(([k, t]) => make('tr', {}, make('th', { textContent: k }), make('td', { textContent: t }))))), ask = () => { help.hidden = !help.hidden; };
@@ -75,7 +79,7 @@ export function controls({ ui, state, apply, act, photo, view, map }) {
     const f = e.key === '?' ? ask : e.code === 'Slash' ? null : actions[e.code]; if (!f || e.code === 'Space' && e.target.tagName === 'BUTTON') return; e.preventDefault(); f();
   });
 
-  ui.main.append(bar, top, small, help);
+  ui.main.append(bar, top, small, help); new ResizeObserver(() => ui.main.style.setProperty('--bar', `${bar.offsetHeight}px`)).observe(bar); // what stands on it moves with it
   ui.main.addEventListener('click', e => { if (e.detail && e.target.tagName === 'BUTTON') e.target.blur(); }); // after the mouse, Space is the clock again
   addEventListener('hashchange', e => { // a link pasted into an open page: one step for undo
     const { changes, refused, now } = decode(new URL(e.newURL).hash), all = {}; for (const k of paths(view.first)) { const v = changes[k] ?? get(view.first, k); if (JSON.stringify(v) !== JSON.stringify(get(state, k))) all[k] = v; }

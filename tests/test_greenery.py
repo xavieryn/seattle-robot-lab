@@ -74,6 +74,26 @@ def test_a_fence_is_a_thin_line_and_a_hedge_is_not():
     assert np.abs(np.sin(line[line[:, 4] == 1, 5])).max() < .2 and np.abs(line[line[:, 4] == 1, 1] - 10).max() < .1
 
 
+def test_an_even_straight_strip_is_a_clipped_hedge_and_a_row_of_bushes_is_not():
+    r = np.random.default_rng(9)
+    even = cloud(r.uniform(12, 24, 2500), r.uniform(20, 21, 2500), 1.5 * r.random(2500) ** .3)
+    rough = np.vstack([ball(x, 30, .8, 0, h, 200) for x, h in zip(range(12, 24, 2), (2.2, .9, 2, .7, 2.3, 1))])
+    (hedge,) = greenery._hedges(look(even, rough).low)
+    x, z, turn, long, wide = hedge
+    assert (x, z) == pytest.approx((18, 20.5), abs=.4) and abs(np.sin(turn)) < .15 and 9 < long < 13 and .8 < wide < 1.45
+    assert greenery._hedges(np.zeros((0, 6))) == []
+
+
+def test_a_pointed_crown_is_told_from_a_round_one():
+    r = np.random.default_rng(10)
+    f = r.random(2000) ** .5  # a cone: wide below, a point above
+    a = r.uniform(0, 2 * np.pi, 2000)
+    q = f * r.random(2000) ** .3
+    cone = cloud(25 + 1.6 * q * np.cos(a), 25 + 1.6 * q * np.sin(a), 9 - 6 * f)
+    pointed, blunt = look(cone).trees, look(ball(25, 25, 1.6, 3, 9, 2000)).trees
+    assert pointed[0]["taper"] < greenery.POINTED < blunt[0]["taper"]
+
+
 def test_cars_on_the_road_and_on_a_drive_are_no_plants():
     r = np.random.default_rng(4)
     def car(x, z):
@@ -175,14 +195,17 @@ DRAW = """
 import { readFileSync, writeFileSync } from 'node:fs';
 import { gunzipSync } from 'node:zlib';
 const [web, grid, data, out] = process.argv.slice(1);
-const { grow, corners, tube, timber } = await import(web + '/trees.js'), { grown } = await import(web + '/greenery.js'), { random, unpack } = await import(web + '/state.js');
+const { grow, corners, tube, timber } = await import(web + '/trees.js'), { grown, stand } = await import(web + '/greenery.js'), { random, unpack } = await import(web + '/state.js');
 const { trees, x0, z0, n, cell, version } = JSON.parse(readFileSync(data + '/in.json')), raw = readFileSync(grid), H = new Float32Array(raw.buffer, raw.byteOffset, n * n);
 const clip = v => Math.min(n - 1, Math.max(0, Math.round(v))), up = (x, z) => H[clip((z - z0) / cell) * n + clip((x - x0) / cell)];
 const flat = s => corners(s).flat(), save = (name, a) => writeFileSync(out + '/' + name, new Float32Array(a));
 trees.forEach((t, k) => { const g = grow(t, random(k + 11), { most: k % 2 ? 380 : 1300 }); save(`leaves${k}`, g.leaves.flatMap(flat)); save(`twigs${k}`, g.twigs.flatMap(flat)); save(`wood${k}`, g.wood.position); });
 const file = unpack(new Uint8Array(gunzipSync(readFileSync(data + '/greenery.gz'))), version), g = grown(file, trees, up, random), again = grown(file, trees, up, random);
 const all = k => { const a = []; for (const s of g[k]) a.push(...flat(s)); return a; };
-for (const k of ['green', 'summer', 'winter', 'low']) save(k, all(k)); save('wood', g.wood.position); save('cells', g.low.flatMap(s => [...s.cell.subarray(0, 3)])); save('body', g.core.filter((_, i) => i % 4 === 0).flat());
+for (const k of ['green', 'summer', 'winter', 'low']) save(k, all(k)); save('wood', g.wood.position); 
+const body = [], feet = []; for (const b of g.clumps) { const m = stand(b); g.forms[b.k].position.forEach((p, i) => { const q = [0, 1, 2].map(k => m[k] * p[0] + m[4 + k] * p[1] + m[8 + k] * p[2] + m[12 + k]); (p[1] ? body : feet).push(...q); }); }
+save('body', body); save('feet', feet); save('hedges', g.hedges.flatMap(h => h.rings.flat(2)));
+save('phone', grown(file, trees, up, random, .4).low.flatMap(flat));
 save('same', Array(3).fill(+(JSON.stringify(g.low.slice(0, 500).map(s => s.at)) === JSON.stringify(again.low.slice(0, 500).map(s => s.at)) && g.winter.length === again.winter.length)));
 """
 
@@ -228,7 +251,7 @@ def test_listed_trees_fill_their_recorded_size_and_never_exceed_it(drawn):
 def test_plants_are_drawn_inside_what_was_measured(g, made, drawn):
     _, read = drawn
     arrays, lowest = made[1], float(g.H.min())
-    level = lambda q: g.H[tuple(np.rint((q[:, k] - v[0]) / ground.CELL).astype(int) for k, v in ((1, g.z), (0, g.x)))] - lowest
+    level = lambda q: g.H[tuple(np.rint((q[:, k] - v[0]) / ground.CELL).astype(int).clip(0, len(v) - 1) for k, v in ((1, g.z), (0, g.x)))] - lowest
     for name, cells, top in (("low", arrays["low"], 2), ("crowns", arrays["crowns"], 3)):
         p = read("low") if name == "low" else np.vstack([read("green"), read("summer")])
         near = cKDTree(cells[:, :2])
@@ -237,14 +260,32 @@ def test_plants_are_drawn_inside_what_was_measured(g, made, drawn):
         high = cells[:, top] + level(cells)
         over = [y - high[k].max() for y, k in zip(p[::3, 1], near.query_ball_point(p[::3, :][:, [0, 2]], 1.1)) if k]
         assert max(over) < .02, name
-    own, p = read("cells"), read("low")  # each spray against the cell it grows in
-    p = p.reshape(len(own), -1, 3)
-    assert (p[:, :, 1].max(1) - own[:, 2] - level(own)).max() < .01
-    assert np.abs(p[:, :, [0, 2]] - own[:, None, :2]).max() < .56  # no leaf more than 0.3 m past the cell
-    body, near = read("body"), cKDTree(arrays["low"][arrays["low"][:, 4] == 0, :2])
     cells = arrays["low"][arrays["low"][:, 4] == 0]
-    for x, y, z in body[::50]:
-        assert y <= max(cells[k, 2] + level(cells[k : k + 1])[0] for k in near.query_ball_point((x, z), .6)) + .02
+    edge = cKDTree(cells[:, :2], boxsize=None)
+    for name in ("low", "phone", "body", "feet", "hedges"):  # every corner against the cell it is in, or the cells within 0.3 m of it
+        p = read(name)
+        off, k = edge.query(p[:, [0, 2]], p=np.inf)
+        assert len(p) > 100 and off.max() <= 0.25 + 0.3, name  # a cell reaches 0.25 m from its middle
+        here = p[:, 1] - level(p[:, [0, 2]])
+        assert (here[off < 0.245] - cells[k[off < 0.245], 2]).max() <= 0.1, name
+        for y, near_ in zip(here[off >= 0.245], edge.query_ball_point(p[off >= 0.245][:, [0, 2]], 0.56, p=np.inf)):
+            assert y <= cells[near_, 2].max() + 0.1, name
+    feet = read("feet")
+    assert (feet[:, 1] - level(feet[:, [0, 2]])).max() < -0.05  # no ground shows under a bush
+    hedges = read("hedges").reshape(-1, 12, 3)
+    assert (hedges[:, [0, -1], 1] - level(hedges[:, [0, -1]][:, :, [0, 2]].reshape(-1, 2)).reshape(-1, 2)).max() < -0.05
+    leaves = cKDTree(read("low").reshape(-1, 6, 3).mean(1)[:, [0, 2]])  # and the plants are there: hardly a cell without leaves
+    assert (leaves.query(cells[:, :2])[0] < 0.5).mean() > 0.97
+    y, tall = read("low").reshape(-1, 6, 3)[:, :, 1].max(1), []
+    for c in cells[::9]:
+        i = leaves.query_ball_point(c[:2], 0.4)
+        tall.append((y[i].max() - level(c[None, :2])[0]) / c[2] if i else 0)
+    assert np.median(tall) > 0.8  # about as high as measured
+    twigs, near = read("winter").reshape(-1, 6, 3), cKDTree(arrays["crowns"][:, :2])
+    d, _ = near.query(twigs.reshape(-1, 3)[:, [0, 2]], p=np.inf)
+    assert len(twigs) > 5000 and d.max() <= 0.25 + 0.3
+    high = arrays["crowns"][:, 3] + level(arrays["crowns"])
+    assert max(y - high[k].max() for y, k in zip(read("winter")[::5, 1], near.query_ball_point(read("winter")[::5][:, [0, 2]], 0.9))) < 0.3
     assert read("same").all()  # the same seed, the same plants
 
 

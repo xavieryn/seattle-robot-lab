@@ -1,5 +1,5 @@
 {
- "version": "35f1cf134e9e4e50",
+ "version": "523c3d5ff0157912",
  "items": [
   {
    "id": "curbs",
@@ -61,7 +61,7 @@
   {
    "id": "missing",
    "title": "Not here yet",
-   "text": "Parked cars, people and the robot itself. The city has no record of road paint here, so none is drawn.",
+   "text": "Parked cars, people and the robot itself.",
    "links": []
   },
   {
@@ -172,7 +172,7 @@
   {
    "id": "wear",
    "title": "Wear, joints and puddles are ours",
-   "text": "Cracks, patches, oil, leaves, sidewalk joints and blades of grass are illustrative, and go with Buildings: Measured only or low detail. Puddles stand where our measured ground has a dip that would hold water, which is an estimate: nobody saw them.",
+   "text": "Cracks, patches, oil, leaves, sidewalk joints and blades of grass are illustrative, and go with Buildings: Measured only or low detail. Puddles stand where our measured ground has a dip that would hold water, which is an estimate, and some on level pavement, which are made up. Joints, ramps and yellow pads that show through thin snow and tyre tracks are illustrative: real snow of 2 cm may hide them. Borders between surfaces are smoothed by up to about 20 cm in the picture only.",
    "links": []
   },
   {
@@ -184,7 +184,7 @@
   {
    "id": "looks",
    "title": "Windows, doors, colours and wall materials are illustrative, not measured",
-   "text": "No facade was measured. Windows, doors, steps, hoods, trim, foundations, eaves, brick, siding and stucco are chosen by a rule from each building's size, height and roof, the same each time. Lights in windows are made up too. Outline and heights are measured. Set Buildings to Measured to see only those.",
+   "text": "No facade was measured. Windows, doors, steps, hoods, trim, foundations, eaves, brick, siding and stucco are chosen by a rule from each building's size, height and roof, the same each time. So are sills, lintels, blinds and how deep the glass lies. Lights in windows are made up too. Outline and heights are measured. Set Buildings to Measured to see only those.",
    "links": []
   },
   {
@@ -196,7 +196,7 @@
   {
    "id": "drawn_roofs",
    "title": "Roofs are drawn with straight edges",
-   "text": "Roofs follow the 1 m laser grid as flat planes. Half of the 7417 cells are within 0.06 m of it, 92% within 0.5 m, 95% within 0.8 m; the worst are at steps, where a wall moved by up to a cell or so. Chimneys and vents stand only where laser points show a narrow spike; their shape is a plain box.",
+   "text": "Roofs follow the 1 m laser grid as flat planes. Half of the 7417 cells are within 0.06 m of it, 92% within 0.5 m, 95% within 0.8 m; the worst are at steps, where a wall moved by up to a cell or so. Chimneys and vents stand only where laser points show a narrow spike; whether it is a chimney, a pipe or a metal box is a guess.",
    "links": []
   },
   {
@@ -214,7 +214,7 @@
   {
    "id": "objects-wires",
    "title": "Wires: some measured, some not",
-   "text": "Drawn along the city's overhead lines; 4 underground ones are left out. 18 of 57 wires were seen by the laser and hang as it saw them. The others are illustrative: number of wires, height on the pole and sag, which is borrowed from the measured ones. Wires to houses are on no record we use.",
+   "text": "Drawn along the city's overhead lines; 4 underground ones are left out. 18 of 57 wires were seen by the laser and hang as it saw them; near a pole each is bent a little to end on its insulator. The others are illustrative: number of wires, height on the pole and sag, which is borrowed from the measured ones. Wires to houses are on no record we use.",
    "links": []
   },
   {
@@ -232,7 +232,7 @@
   {
    "id": "objects-drains",
    "title": "Drains",
-   "text": "18 catch basins and inlets at their recorded place, 8 of the 13 public ones within 1 m of our gutter; those are drawn whole in the gutter, up to 0.4 m from the record. Size and pattern of the grates are illustrative.",
+   "text": "18 catch basins and inlets. 8 of the 13 public ones are recorded within 1 m of our gutter; those are drawn in it, along the curb, 0.18 m from the record (at most 0.55). The others lie where the record puts them. Size and pattern of the grates, and how deep they look, are illustrative.",
    "links": []
   },
   {
@@ -244,19 +244,19 @@
   {
    "id": "objects-none",
    "title": "What no record has",
-   "text": "The city records no lane lines, stop bars, symbols, marked crosswalks, bike racks, litter cans or benches on this block, so none are drawn. Some may be there.",
+   "text": "The city records no lane lines, stop bars, symbols, marked crosswalks, bike racks, litter cans or benches on this block. Some may be there. Racks, cans and benches are not drawn; paint on the road is inferred, see Road markings.",
    "links": []
   },
   {
    "id": "yard-trees",
    "title": "Yard trees",
-   "text": "91 trees that are not on the city's list are drawn where the laser saw a crown of 3 m or higher. Place, height and the outline of the crown are measured, in cells of 0.5 m; where one crown ends and the next begins is our rule. The kind is guessed: 52 are drawn as evergreen because their crown hid the ground. That guess is weak: on the city's list it finds 9 of 13 evergreens and wrongly picks 12 of 46 other trees. Trunks, branches and leaves are made up. 38 of the 91 stand where the city's surface map says trees or scrub; the city's larger tree list has 0 of them. Nobody checked them on the ground.",
+   "text": "91 trees that are not on the city's list are drawn where the laser saw a crown of 3 m or higher. Place, height and the outline of the crown are measured, in cells of 0.5 m; where one crown ends and the next begins is our rule. The kind is guessed: 52 are drawn as evergreen because their crown hid the ground, 17 of these as conifers because the top is pointed, which nobody could check here: the city lists too few conifers. That guess is weak: on the city's list it finds 9 of 13 evergreens and wrongly picks 12 of 46 other trees. Trunks, branches and leaves are made up. 38 of the 91 stand where the city's surface map says trees or scrub; the city's larger tree list has 0 of them. Nobody checked them on the ground.",
    "links": []
   },
   {
    "id": "low-plants",
    "title": "Hedges and bushes",
-   "text": "172 low plants (1742 m2): the shape is measured, the kind is guessed. Up to 2.5 m high, or 3 m where nothing is above. Some may be fences, steps or things left in a yard. Where the ground itself is estimated their height is less sure: 58% of the cells stand on measured ground. Smooth things and all low things on drives and parking lots are left out, because parked cars look like that.",
+   "text": "172 low plants (1742 m2): the place, the outline and the height are measured, the kind is guessed. They are drawn as round bushes that fill the outline and stay under the laser's height in each cell; the single bushes, their leaves and colours are made up. 24 straight strips with an even top are drawn as clipped hedges: our rule. Up to 2.5 m high, or 3 m where nothing is above. Some may be fences, steps or things left in a yard. Where the ground itself is estimated their height is less sure: 58% of the cells stand on measured ground. Smooth things and all low things on drives and parking lots are left out, because parked cars look like that.",
    "links": []
   },
   {
@@ -275,6 +275,18 @@
    "id": "plants-april",
    "title": "Leaves in April",
    "text": "The laser flew in mid-April, when leaves were thin: plants and crowns may be larger in summer, and some were missed.",
+   "links": []
+  },
+  {
+   "id": "markings",
+   "title": "Road markings: inferred, not measured",
+   "text": "The city records no road markings on this block, and we did not go and look. What is painted here is estimated, and goes with \"Measured only\". Stop bars: 0, one for each STOP sign on the city's list; it has 0 among the 136 signs here. Painted crosswalks: 0; of the 20 crossings on OpenStreetMap 0 are tagged as marked, 18 as unmarked, and 2 do not say. They are shown in the view \"Measured?\" only. Centre lines: Aloha Street, because OpenStreetMap counts two lanes there. That does not say that a line is painted, and quiet streets in Seattle often have none. Its place is the middle of our road; colour, width and dashes follow the US manual. 1st Avenue North and Warren Avenue North get none where OpenStreetMap says the surface is stone. \u00a9 OpenStreetMap contributors, ODbL.",
+   "links": []
+  },
+  {
+   "id": "beyond",
+   "title": "Everything outside the block is context only, coarse",
+   "text": "The ground out to about 500 m has one height every 5 m, from the same laser survey. 810 buildings are the city's outlines with one flat height each, the middle of the laser points on their roof; 35 without enough points have the usual height of the others. Courtyards are filled. 2920 tree crowns stand where the laser saw something tall with many returns outside the outlines; their round shape is made up. Streets have the city's width, or the usual one where the city gives none, and the light and dark of the ground is how strongly it sent the laser back; its colours are made up. The first 20 m are blended so that the block's edge fits. It is drawn hazier than the air is. Nothing out there can be measured, and it has no effect on the robot.",
    "links": []
   }
  ]

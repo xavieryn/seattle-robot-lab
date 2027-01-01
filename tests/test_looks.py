@@ -90,6 +90,17 @@ def test_a_chimney_stands_only_where_points_show_a_narrow_spike():
     assert looks.chimneys(b, made, cloud(gable, (15, 13), 0.75, up=6)) == []  # a pole or a branch
 
 
+@pytest.mark.parametrize("wide, count", [(0.5, 9), (0.9, 5)])  # a round pipe, a square box
+def test_what_stands_on_a_flat_roof_ends_at_the_highest_point_seen_and_stays_narrow(wide, count):
+    flat = house(lambda x, z: 0 * x + 8, roof="flat", eave=8, ridge=8)
+    shape = looks.Shape()
+    looks._stack(shape, flat, looks.roof(flat), 15.0, 13.0, wide, 9.2)
+    p = np.array(shape.triangles).reshape(-1, 3)
+    assert p[:, 1].max() == pytest.approx(59.2) and p[:, 1].min() == pytest.approx(57.9)
+    assert np.abs(p[:, [0, 2]] - (15, 13)).max() < wide / 2 + 0.06 and set(shape.materials) <= {looks.METAL, looks.CONCRETE}
+    assert len(np.unique(np.round(p[p[:, 1] < 58, 0], 3))) == (5 if count == 9 else 2)
+
+
 def address(text, x, z):
     return {"attributes": {"MAF_ADDRESS": text}, "geometry": shapely.Point(x, z)}
 

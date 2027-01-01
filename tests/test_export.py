@@ -13,7 +13,7 @@ from scipy.ndimage import binary_dilation
 
 from seattle import export, fetch, ground, reach, seasons, things
 
-FILES = {"meta.json", "limits.json", "grid.bin.gz", "ground.bin.gz", "buildings.bin.gz", "network.bin.gz", "snow.bin.gz", "looks.gz", "objects.gz", "greenery.gz"}
+FILES = {"meta.json", "limits.json", "grid.bin.gz", "ground.bin.gz", "buildings.bin.gz", "network.bin.gz", "snow.bin.gz", "looks.gz", "objects.gz", "greenery.gz", "markings.gz", "beyond.gz"}
 
 
 def bumpy(n=257):

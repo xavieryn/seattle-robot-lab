@@ -1,6 +1,6 @@
 # Pictures for the ground
 
-All are CC0 (https://polyhaven.com/license), downloaded 2026-12-31, saved again as smaller JPEG files. They are general materials, not photos of this block. Clouds, stars, rain, snow and blades of grass are worked out in `web/sky.js` and `web/ground.js` and use no picture.
+All are CC0 (https://polyhaven.com/license), downloaded 2026-12-31, saved again as smaller JPEG files. They are general materials, not photos of this block. Clouds, stars, rain, snow, tyre tracks, puddles, fallen leaves and blades of grass are worked out in `web/sky.js` and `web/ground.js` and use no picture.
 
 | Files | Source | By | Real size |
 |---|---|---|---|

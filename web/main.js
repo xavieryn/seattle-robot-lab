@@ -7,12 +7,14 @@ import { advance, defaults, get, put as putIn, random, unpack } from './state.js
 import { decode } from './session.js';
 import { controls as bar } from './controls.js';
 import { snowfall } from './weather.js';
-import { sky } from './sky.js';
+import { senses, sky } from './sky.js';
 import { ground } from './ground.js';
 import { buildings } from './buildings.js';
 import { plants } from './trees.js';
 import { objects } from './objects.js';
 import { greenery } from './greenery.js';
+import { markings, CROSSING } from './markings.js';
+import { beyond } from './beyond.js';
 
 const state = defaults();
 const ROAD = 0, CURB = 1, SIDEWALK = 2, RAMP = 3, BUILDING = 6, MEASURED = 1, MODELLED = 2;
@@ -130,7 +132,7 @@ async function start() {
 
   const solid = buildings(world, solidFile);
 
-  const trees = plants(world), things = objects(world), yard = greenery(world), more = [things, yard], parts = [light, land, solid, trees, ...more];
+  const trees = plants(world), things = objects(world), yard = greenery(world), paintwork = markings(world), around = beyond(world, { instead: [land.far, land.sides] }), more = [things, yard, paintwork, around], parts = [light, land, solid, trees, ...more];
 
   // A flat band that lies on the ground along a line
   const extra = new THREE.Group(); scene.add(extra);
@@ -160,9 +162,9 @@ async function start() {
     source() {
       cover(k => S[k] === BUILDING ? null : Q[k] === MEASURED ? COLOURS.measured : Q[k] === MODELLED ? COLOURS.modelled : COLOURS.estimated);
       solid.tint([colour(COLOURS.measured), colour(COLOURS.estimated), solid.plain[2]]);
-      const seen = t => t.height_from === 'LiDAR' && t.crown_from === 'LiDAR'; trees.paint((c, t) => c.set(seen(t) ? COLOURS.measured : COLOURS.estimated)); yard.paint(c => c.set('#12a594'));
+      const seen = t => t.height_from === 'LiDAR' && t.crown_from === 'LiDAR'; trees.paint((c, t) => c.set(seen(t) ? COLOURS.measured : COLOURS.estimated)); yard.paint(c => c.set('#12a594')); paintwork.source(true);
       for (const c of meta.curbs) extra.add(band(c.line, .3, COLOURS[c.source], { dashed: c.placed !== 'LiDAR' }));
-      ui.dots([[COLOURS.measured, 'measured'], [COLOURS.modelled, 'modelled beside a curb'], [COLOURS.estimated, 'estimated'], ['#12a594', 'plants: shape measured, kind guessed']], `Trees are blue only if height and crown are both measured: ${count(meta.trees, seen)} of ${meta.trees.length}. A dashed curb line was not found by laser. Walls have no colour: their place is the city's, their look is ours.`);
+      ui.dots([[COLOURS.measured, 'measured'], [COLOURS.modelled, 'modelled beside a curb'], [COLOURS.estimated, 'estimated'], ['#12a594', 'plants: shape measured, kind guessed'], [CROSSING, 'mapped crossings, painted or not']], `Trees are blue only if height and crown are both measured: ${count(meta.trees, seen)} of ${meta.trees.length}. A dashed curb line was not found by laser. Walls have no colour: their place is the city's, their look is ours.`);
     },
     network() {
       const k = network(), { parts, cases_m2 } = meta.network[k], all = parts.reduce((s, p) => s + p.area_m2, 0), sizes = Object.values(cases_m2), least = Math.min(...sizes).toFixed(0), most = Math.max(...sizes).toFixed(0);
@@ -184,7 +186,7 @@ async function start() {
     ui.dots([[COLOURS.reach, 'sidewalk it has the grip to climb'], [COLOURS.cut, 'too steep for the grip there'], ...(snowy() ? [[COLOURS.ice, 'ice']] : [])], `${percent(within())} of the sidewalk is no steeper than the robot can climb on what lies there. By grip alone: motors, balance and run-up are not looked at. ${snowy() ? 'The robot cannot see the ice, so other views do not show it. Where it lies is a guess.' : ''}`);
   };
   let soon = 0; function later() { clearTimeout(soon); soon = setTimeout(() => { if (state.overlay === 'network') show(); tellReach(); trip2(); redraw(); }, 150); }
-  function show() { uniforms.painted.value = 0; clear(extra); solid.dress(); trees.paint(trees.natural); yard.paint(yard.natural); overlays[state.overlay](); }
+  function show() { uniforms.painted.value = 0; clear(extra); solid.dress(); trees.paint(trees.natural); yard.paint(yard.natural); paintwork.source(false); overlays[state.overlay](); }
 
   // Points and clicks
   const pins = new THREE.Group(); scene.add(pins); let first = null, pinned = [];
@@ -199,7 +201,7 @@ async function start() {
   const kindOf = new Map([[solid.mesh, 'building'], [land.sides, 'side'], [land.far, 'beyond'], ...trees.crowns.map(q => [q, 'tree']), [trees.trunks, 'tree'], ...patches.map(p => [p, 'ground'])]);
   function under(px, py, leaves = false) { // the first thing drawn under a pixel
     const b = ui.canvas.getBoundingClientRect(); camera.updateMatrixWorld(); ray.setFromCamera(new THREE.Vector2((px - b.left) / b.width * 2 - 1, 1 - (py - b.top) / b.height * 2), camera);
-    const kinds = new Map([...kindOf, ...things.pickable, ...yard.pickable]); // plants and objects let a click through
+    const kinds = new Map([...kindOf, ...things.pickable, ...yard.pickable, ...paintwork.pickable]); // plants and objects let a click through
     const s = ray.intersectObjects([...kinds.keys()].filter(o => o.visible && (leaves || !['tree', 'object'].includes(kinds.get(o)))), false)[0]; return s ? { what: kinds.get(s.object), x: s.point.x, y: s.point.y, z: s.point.z } : null;
   }
   function hit(px, py) { // the ground as [x, z], or 'building', or null. Trees let a click through.
@@ -260,16 +262,23 @@ async function start() {
 
   const hints = { none: 'Click two points on the ground to measure between them.', source: 'Blue was measured, purple is modelled from a curb height, orange was estimated. Click two points to measure.', network: 'Click a red part to see why a robot cannot get there.', curbs: 'Click a curb line for its height.', grip: 'Click the road or the sidewalk for its slope and grip.' };
   const hint = () => state.measure === 'on' || ['curbs', 'network', 'grip'].includes(state.overlay) ? hints[state.overlay] : onFoot() ? `Walk with W A S D or the arrow keys, and drag to look around. ${state.camera === 'robot' ? 'This is an illustration of what a camera 0.5 m above the ground gets; no robot sees yet. ' : ''}Turn measuring on to click two points.` : 'Measuring is off.';
-  let fromOrbit = null, controls;
+  let fromOrbit = null, controls, busy = false;
   function weather() { // snow as the settings say, on everything that is drawn
     salt(); land.dress(); trees.dress(); for (const p of more) p.dress(); repin(); air(); if (state.overlay !== 'network') show(); tell(); later(); for (const c of controls) c.hidden = !snowy();
   }
   // The robot's eye: an illustration of what a small camera adds. Nothing measured.
-  const lens = make('div', { id: 'lens' }), grain = make('canvas', { width: 480, height: 300 }), glare = make('div'), drops = make('div'); lens.append(glare, grain, drops); ui.canvas.after(lens);
-  { const q = grain.getContext('2d'), d = q.createImageData(480, 300), r = random(5); for (let k = 0; k < d.data.length; k += 4) d.data.set([255 * r(), 255 * r(), 255 * r(), 255], k); q.putImageData(d, 0, 0); for (let k = 0; k < 26; k++) { const e = make('i'), w = 8 + 30 * r() ** 2; e.style.cssText = `left:${(r() * 100).toFixed(1)}%;top:${(r() * 100).toFixed(1)}%;width:${w.toFixed(0)}px;height:${(w * 1.15).toFixed(0)}px`; drops.append(e); } }
+  const lens = make('div', { id: 'lens' }), glare = make('div'), drops = make('div'); lens.append(glare, drops); ui.canvas.after(lens);
+  // Grain on everything but the sky: dots the size of the picture's own, brighter and darker, hardly coloured. It lies on the far plane and is drawn only where something is nearer.
+  const grain = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), new THREE.ShaderMaterial({
+    uniforms: { much: { value: 0 }, turn: { value: 0 } }, transparent: true, depthWrite: false, depthFunc: THREE.GreaterDepth, blending: THREE.CustomBlending, blendSrc: THREE.DstColorFactor, blendDst: THREE.SrcColorFactor, toneMapped: false,
+    vertexShader: 'void main() { gl_Position = vec4(position.xy, .999999, 1.); }',
+    fragmentShader: 'uniform float much, turn; float dice(vec3 p) { p = fract(p * vec3(.1031, .1030, .0973)); p += dot(p, p.yxz + 33.33); return fract((p.x + p.y) * p.z); } void main() { vec3 at = vec3(floor(gl_FragCoord.xy), turn); float grey = dice(at) + dice(at + 17.) - 1.; vec3 own = vec3(dice(at + 31.), dice(at + 47.), dice(at + 59.)) - .5; gl_FragColor = vec4(.5 + much * .5 * (grey + .25 * own), 1.); }' }));
+  grain.frustumCulled = false; grain.renderOrder = 1000; grain.visible = false; grain.raycast = () => {}; grain.userData.air = true; scene.add(grain);
+  { const r = random(5); for (let k = 0; k < 26; k++) { const e = make('i'), w = 8 + 30 * r() ** 2; e.style.cssText = `left:${(r() * 100).toFixed(1)}%;top:${(r() * 100).toFixed(1)}%;width:${w.toFixed(0)}px;height:${(w * 1.15).toFixed(0)}px`; drops.append(e); } }
   let looked = -1e9, sunny = false; const eye = new THREE.Raycaster();
   function look() {
-    if (state.camera !== 'robot') return; const { dark, direction } = world.sun, sky = world.weather ?? {}; grain.style.opacity = (.04 + .4 * dark).toFixed(3); drops.style.display = sky.rain > .05 || sky.snow > .05 ? '' : 'none';
+    const { dark, direction } = world.sun, sky = world.weather ?? {}, camera_ = senses(state, dark).camera, robot = state.camera === 'robot'; grain.visible = robot; world.eye = robot ? camera_.gain : onFoot() ? 1 + .4 * dark : 1; renderer.toneMappingExposure = (world.exposure ?? .82) * world.eye; // on foot the eye gets used to the dark
+    if (!robot) return; grain.material.uniforms.much.value = camera_.noise; grain.material.uniforms.turn.value = Math.floor(world.clock.seconds / Math.max(1, state.clockSpeed) * 15) % 1000; drops.style.display = sky.rain > .05 || sky.snow > .05 ? '' : 'none';
     const at = direction.clone().multiplyScalar(1000).add(camera.position).project(camera), ahead = at.z < 1 && Math.abs(at.x) < 1.3 && Math.abs(at.y) < 1.3 && direction.y > 0 && (sky.cloud ?? 0) < .5;
     if (ahead && Math.abs(performance.now() - looked) > 250) { looked = performance.now(); eye.set(camera.position, direction); sunny = !eye.intersectObject(solid.mesh, false).length; }
     glare.style.background = ahead && sunny ? `radial-gradient(circle at ${((at.x + 1) * 50).toFixed(1)}% ${((1 - at.y) * 50).toFixed(1)}%, rgba(255,246,225,.95), rgba(255,240,210,.45) 12%, rgba(255,240,210,.12) 40%, transparent 70%)` : 'none';
@@ -290,6 +299,15 @@ async function start() {
     ui.trip.replaceChildren(make('b', { textContent: 'Delivery' }), tell('Start', start) + tell('Goal', goal), make('small', { textContent: 'By grip and curbs alone, to the nearest sidewalk. The drive itself comes in the next part; boxes do not count yet.' }));
   }
 
+  // The camera glides to where it was sent. The place is set at once; only the picture follows. `?still` in the address, or a visitor who asked for less motion, turns it off.
+  const still = /[?&]still\b/.test(location.search) || matchMedia('(prefers-reduced-motion: reduce)').matches, LONG = .6; let ride = null;
+  function glide(send) {
+    const from = ride ? [camera.position.clone(), camera.quaternion.clone()] : null, was = from ?? [camera.position.clone(), camera.quaternion.clone()]; land_(); send(); if (still || busy) return;
+    ride = { was, to: [camera.position.clone(), camera.quaternion.clone()], at: performance.now() }; camera.position.copy(was[0]); camera.quaternion.copy(was[1]); redraw();
+  }
+  function land_() { if (!ride) return; camera.position.copy(ride.to[0]); camera.quaternion.copy(ride.to[1]); ride = null; redraw(); }
+  function riding() { if (!ride) return false; const t = (performance.now() - ride.at) / 1000 / LONG; if (t >= 1) { land_(); return false; } const e = t * t * (3 - 2 * t); camera.position.lerpVectors(ride.was[0], ride.to[0], e); camera.quaternion.slerpQuaternions(ride.was[1], ride.to[1], e); redraw(); return true; }
+  for (const type of ['pointerdown', 'wheel', 'keydown']) addEventListener(type, land_, { capture: true, passive: true });
   function stance(was) { // another camera
     const walk = onFoot(); document.body.classList.toggle('walk', walk); document.body.classList.toggle('robot', state.camera === 'robot'); orbit.enabled = !walk;
     if (was === 'orbit') fromOrbit = [camera.position.clone(), orbit.target.clone()];
@@ -313,7 +331,7 @@ async function start() {
   const refusal = list => `The link had settings this page does not know or cannot use: ${list.join(', ')}. The rest is as it asked.`;
   change = keys => {
     const any = (...list) => list.some(k => keys.includes(k));
-    if (any('camera') && state.camera !== stood) { const was = stood; stood = state.camera; stance(was); }
+    if (any('camera') && state.camera !== stood) { const was = stood; stood = state.camera; glide(() => stance(was)); }
     paving();
     if (any('overlay', 'measure', 'camera')) { first = null; unpin(); ui.say.textContent = hint(); }
     if (any('season') || snowy() && any('saltedSidewalks', 'saltedRoads', 'snowDepth', 'seed', 'winterCase')) { weather(); mark(); }
@@ -373,8 +391,8 @@ async function start() {
   const desk = bar({ ui, state, photo, apply: c => ui.apply(also(c)), map: { picture, left: x0, back: z0, wide: n * cell }, act: tool => { ui.say.textContent = tool ? { start: 'Click where the delivery starts.', goal: 'Click where it goes.', obstacle: 'Click where a box stands. Esc when done.', erase: 'Click a mark to take it away. Esc when done.' }[tool] : hint(); }, view: {
     first: initial, also, now: () => ({ ...(state.changingWeather ? { time: world.clock.seconds } : {}), ...(rounded() === atStart[state.camera] ? {} : { view: seen() }) }),
     arrive(all, now, refused, go) { for (const k of ['placed.start', 'placed.goal', 'placed.obstacles']) if (all[k] && ![k === 'placed.obstacles' ? all[k] : [all[k]]].flat().every(inside)) { delete all[k]; refused.push(k); } world.clock.seconds = now.time ?? 0; go(); if (!view(now.view)) refused.push('view'); tick(); ui.say.textContent = refused.length ? refusal(refused) : hint(); },
-    reset() { ui.apply({ camera: 'orbit' }); fromOrbit = null; home(); }, ghost(p) { ghost.visible = !!p; if (p) { ghost.position.copy(put(p[0], over(...p) + .06, p[1])); ghost.material.color.set(good(p) ? '#1fa35b' : '#d8433b'); } redraw(); },
-    jump(x, z) { if (onFoot()) { if (free(x, z)) { person.x = x; person.z = z; stand(); } } else { const to = put(x, up(x, z), z), by = to.clone().sub(orbit.target); orbit.target.copy(to); camera.position.add(by); orbit.update(); redraw(); } },
+    reset() { ui.apply({ camera: 'orbit' }); glide(() => { fromOrbit = null; home(); }); }, ghost(p) { ghost.visible = !!p; if (p) { ghost.position.copy(put(p[0], over(...p) + .06, p[1])); ghost.material.color.set(good(p) ? '#1fa35b' : '#d8433b'); } redraw(); },
+    jump: (x, z) => glide(() => { if (onFoot()) { if (free(x, z)) { person.x = x; person.z = z; stand(); } } else { const to = put(x, up(x, z), z), by = to.clone().sub(orbit.target); orbit.target.copy(to); camera.position.add(by); orbit.update(); redraw(); } }),
     where: () => onFoot() ? { at: [person.x, person.z], turn: person.turn } : { at: [orbit.target.x + mid[0], orbit.target.z + mid[1]], turn: Math.atan2(camera.position.x - orbit.target.x, camera.position.z - orbit.target.z) } } });
   let hover = 0; ui.canvas.addEventListener('pointermove', e => { if (!desk.tool || down || hover) return; hover = requestAnimationFrame(() => { hover = 0; const p = hit(e.clientX, e.clientY); desk.tool && ghost && (Array.isArray(p) ? (ghost.position.copy(put(p[0], over(...p) + .06, p[1])), ghost.material.color.set(good(p) ? '#1fa35b' : '#d8433b'), ghost.visible = true) : ghost.visible = false); redraw(); }); });
 
@@ -386,12 +404,12 @@ async function start() {
     const some = snowy() && state.changingWeather ? Math.ceil(snowfall(world.clock.seconds, state) * 10) / 10 : 1, wet = !snowy() && world.wet > .5; // in ten steps: the block is laid anew at each
     if (some !== fallen) { fallen = some; soaked = wet; if (snowy()) { weather(); mark(); } } else if (wet !== soaked) { soaked = wet; if (state.overlay === 'grip') show(); tell(); later(); }
   } // the hour moved: cheap changes only
-  const draw = () => renderer.render(scene, camera); let last = performance.now(), busy = false;
+  const draw = () => renderer.render(scene, camera); let last = performance.now();
   renderer.setAnimationLoop(now => {
     if (busy) return; const dt = Math.min(.1, (now - last) / 1000); last = now;
-    if (!onFoot()) orbit.update(); else { let a = 0, s = 0; for (const k of [...keys, ...held]) { a += moves[k][0]; s += moves[k][1]; } if (a || s) go(Math.sign(a), Math.sign(s), dt); }
+    if (riding()) { /* on its way */ } else if (!onFoot()) orbit.update(); else { let a = 0, s = 0; for (const k of [...keys, ...held]) { a += moves[k][0]; s += moves[k][1]; } if (a || s) go(Math.sign(a), Math.sign(s), dt); }
     if (state.clockSpeed) { const s = dt * state.clockSpeed; world.clock.seconds += s; advance(state, s); tick(); }
-    if (dirty > 0) { dirty--; (light.render ?? draw)(); desk.chart(); look(); } // a still picture costs nothing
+    if (dirty > 0) { dirty--; look(); (light.render ?? draw)(); desk.chart(); } // a still picture costs nothing
   });
   ui.say.textContent = link.refused.length ? refusal(link.refused) : hint();
 
@@ -402,9 +420,11 @@ async function start() {
     curbs: () => meta.curbs.map(c => c.line).filter(l => l.length > 1).map(l => { const i = (l.length - 1) >> 1, a = l[i], b = l[i + 1]; return [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2]; }),
     // For the page test: what is drawn, read from the shapes and the picture themselves.
     drawn: under, world, tick,
+    along(px, py) { const b = ui.canvas.getBoundingClientRect(); camera.updateMatrixWorld(); ray.setFromCamera(new THREE.Vector2((px - b.left) / b.width * 2 - 1, 1 - (py - b.top) / b.height * 2), camera); return ray.intersectObjects([...trees.crowns, ...yard.pickable.map(q => q[0])].filter(o => o.visible), false).map(s => { const q = s.object.userData.who?.(s.instanceId); return q ? { id: q.id ?? null, evergreen: !!q.evergreen, x: s.point.x + mid[0], z: s.point.z + mid[1] } : { id: null, evergreen: null }; }); }, // whose leaves a pixel's line meets
     fold: on => { document.body.classList.toggle('bare', on); },
     picked: (px, py) => hit(px, py),
     colours(points) { renderer.render(scene, camera); const gl = renderer.getContext(), r = renderer.getPixelRatio(), q = new Uint8Array(100); return points.map(([x, y]) => { gl.readPixels(Math.round(x * r) - 2, Math.round((ui.canvas.clientHeight - y) * r) - 2, 5, 5, gl.RGBA, gl.UNSIGNED_BYTE, q); return [0, 1, 2].map(k => { let s = 0; for (let i = k; i < 100; i += 4) s += q[i]; return s / 25; }); }); },
+    dots(x, y, size) { look(); renderer.render(scene, camera); const gl = renderer.getContext(), r = renderer.getPixelRatio(), q = new Uint8Array(size * size * 4); gl.readPixels(Math.round(x * r), Math.round((ui.canvas.clientHeight - y) * r), size, size, gl.RGBA, gl.UNSIGNED_BYTE, q); return Array.from({ length: size * size }, (_, k) => (q[k * 4] + q[k * 4 + 1] + q[k * 4 + 2]) / 3); },
     camera(eye, target) { camera.position.set(...eye); orbit.target.set(...target); orbit.enableDamping = false; orbit.update(); orbit.enableDamping = true; redraw(); return camera.position.toArray(); },
     walk: (ahead, seconds) => go(ahead, 0, seconds), eye: () => ({ x: camera.position.x + mid[0], z: camera.position.z + mid[1], above: camera.position.y - up(person.x, person.z) }),
     gpu: (() => { const gl = renderer.getContext(), e = gl.getExtension('WEBGL_debug_renderer_info'); return e ? gl.getParameter(e.UNMASKED_RENDERER_WEBGL) : 'unknown'; })(),

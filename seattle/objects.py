@@ -26,6 +26,7 @@ ON_POLE = 3.5  # a sign recorded as on a utility pole hangs on one this near
 SIGN_LOWEST = 2.13  # metres, 7 feet: the usual clearance
 STAIR_WIDTH = 2.4  # metres; the record has none, the laser shows level ground about this wide
 GRATES = (0.62, 0.62), (0.90, 0.45)  # metres along and across the curb, usual sizes: basin, inlet
+GUTTER_REACH = 1.0  # metres: a drain recorded this near the edge of our road is drawn in the gutter
 APART = 4  # steps at least between two landings, and before the first and after the last
 KINDS = {"Street": 1, "Sidewalk": 2, "Driveway/Parking Lot": 3, "Other Impervious": 4, "Pervious Landscape": 5, "Trees/Scrub": 6, "Building": 7}
 SUPPORTS = {"3INRND": 1, "MP": 1, "TR": 1, "WP": 2}  # 0 square steel, 1 round steel, 2 wood, 3 on a utility pole
@@ -544,11 +545,22 @@ def _drains(g):
             out = np.array([-u[1], u[0]])
             i, j = _cell(g, *(q + 0.3 * out))
             out = out if g.S[i, j] == ground.ROAD else -out
-            drawn = q + out * (GRATES[kind][1] / 2 + 0.03) if near.length <= 1 else (p.x, p.y)  # whole in the gutter, not half on the curb
+            drawn = _into_gutter(g, q, u, out, GRATES[kind]) if near.length <= GUTTER_REACH else (p.x, p.y)
             rows.append((p.x, p.y, np.arctan2(-u[1], u[0]), kind, *drawn, *GRATES[kind]))
             told.append(dict(kind=f["attributes"]["CB_FEATYPE_TEXT"], owner=f["attributes"]["CB_OWNER_CODE"], gutter_m=round(near.length, 2), moved=round(float(np.hypot(*np.subtract(drawn, (p.x, p.y)))), 2),
                              on_road=bool(g.S[tuple(_cell(g, p.x, p.y))] == ground.ROAD)))
     return np.array(rows, "f4"), told
+
+
+def _into_gutter(g, edge, along, out, size):
+    """The place nearest to a point of the road's edge where a grate along the curb lies whole on the road."""
+    a, b = np.meshgrid(np.linspace(-0.5, 0.5, 13) * (size[0] + 0.04), np.linspace(-0.5, 0.5, 13) * (size[1] + 0.04))
+    for d in size[1] / 2 + np.arange(0.02, 0.6, 0.02):
+        at = edge + out * d
+        i, j = _cell(g, at[0] + along[0] * a + out[0] * b, at[1] + along[1] * a + out[1] * b)
+        if np.all(g.S[i, j] == ground.ROAD):
+            break
+    return at
 
 
 def _gutters(g):
@@ -649,6 +661,7 @@ def limits(facts):
     drawn = [v for v in facts["walls"] if v["drawn"]]
     lamps = [v for v in p if v["light"]]
     spu = [d for d in facts["drains"] if d["owner"] == "SPU"]
+    moved = [d["moved"] for d in spu if d["gutter_m"] <= GUTTER_REACH]
     short = float(np.median([v["feet"] * FOOT - v["standing"] for v in p if v["top_seen"]]))
     return [
         ("objects-poles", "Poles: recorded, corrected by the laser",
@@ -658,7 +671,7 @@ def limits(facts):
          f"The width of {sum(v['arm_seen'] for v in p)} crossarms is measured. Wood, insulators, lamp shape, colour of the light and the other crossarms are illustrative. "
          f"{sum(v['in_road'] for v in p)} poles stand in the road by our grid."),
         ("objects-wires", "Wires: some measured, some not",
-         f"Drawn along the city's overhead lines; {w['underground']} underground ones are left out. {w['measured']} of {w['drawn']} wires were seen by the laser and hang as it saw them. "
+         f"Drawn along the city's overhead lines; {w['underground']} underground ones are left out. {w['measured']} of {w['drawn']} wires were seen by the laser and hang as it saw them; near a pole each is bent a little to end on its insulator. "
          f"The others are illustrative: number of wires, height on the pole and sag, which is borrowed from the measured ones. Wires to houses are on no record we use."),
         ("objects-signs", "Signs: real text, our artwork",
          f"{s['records']} signs on {s['posts']} supports, with text, side and place from the city. The artwork is ours and plain. Not recorded, so illustrative: height above the ground, order on the post, and the size of {s['size_assumed']} signs and of street names. "
@@ -668,9 +681,9 @@ def limits(facts):
          + " ".join(f"Wall {v['id']}: recorded {v['record_min']} to {v['record_max']} m high, our ground rises {v['height_median']} m (at most {v['height_max']}); the face is drawn where the ground rises, {v['off_median']} m from the record." for v in drawn)
          + " The laser has few points on walls, so the true face may be steeper and higher than our ground. One private wall has no height on record and no step in our ground, and is not drawn."),
         ("objects-drains", "Drains",
-         f"{len(facts['drains'])} catch basins and inlets at their recorded place, {sum(d['gutter_m'] <= 1 for d in spu)} of the {len(spu)} public ones within 1 m of our gutter; those are drawn whole in the gutter, up to {max(d['moved'] for d in facts['drains']):.1f} m from the record. Size and pattern of the grates are illustrative."),
+         f"{len(facts['drains'])} catch basins and inlets. {len(moved)} of the {len(spu)} public ones are recorded within {GUTTER_REACH:.0f} m of our gutter; those are drawn in it, along the curb, {np.median(moved):.2f} m from the record (at most {max(moved):.2f}). The others lie where the record puts them. Size and pattern of the grates, and how deep they look, are illustrative."),
         ("objects-osm", "From OpenStreetMap",
          f"© OpenStreetMap contributors, ODbL. {m['kinds'].get('hydrant', 0)} fire hydrant and {m['tactile']} curbs with tactile paving; shape and colour are illustrative. Its {m['kinds'].get('crossing', 0)} crossings here have no markings."),
         ("objects-none", "What no record has",
-         "The city records no lane lines, stop bars, symbols, marked crosswalks, bike racks, litter cans or benches on this block, so none are drawn. Some may be there."),
+         "The city records no lane lines, stop bars, symbols, marked crosswalks, bike racks, litter cans or benches on this block. Some may be there. Racks, cans and benches are not drawn; paint on the road is inferred, see Road markings."),
     ]

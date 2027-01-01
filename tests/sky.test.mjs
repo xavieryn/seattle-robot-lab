@@ -2,7 +2,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { aims, daylight, illuminance, moon, past2000, scatter, sun, zone } from '../web/sun.js';
-import { BUILD, DRYING, FIXED, course, pools, snowfall, weatherAt } from '../web/weather.js';
+import { BUILD, DRYING, FIXED, course, leaves, pools, snowfall, weatherAt } from '../web/weather.js';
+import { ROUND, smoothed } from '../web/ground.js';
 import { senses } from '../web/sky.js';
 import { defaults } from '../web/state.js';
 
@@ -87,4 +88,25 @@ test('water stands in hollows up to their rim, and nowhere on a slope', () => {
 test('what weather does to the robot is not modelled yet, and it says so', () => {
   const day = senses(s({})); assert.equal(day.modelled, false); for (const more of [{ weather: 'fog' }, { hour: 1 }, { weather: 'rain', hour: 22 }]) assert.deepEqual(senses(s(more)), day);
   for (const k of ['people_m', 'cars_m', 'curbs_m', 'height_noise_m', 'missed', 'false_alarms']) assert.ok(k in day);
+});
+
+test('dead leaves lie in autumn and winter, and none from spring to the end of summer', () => {
+  for (const date of ['03-25', '05-01', '06-21', '07-15', '08-31', '09-20']) assert.equal(leaves(date), 0, date);
+  assert.equal(leaves('11-10'), 1); assert.ok(leaves('10-15') > .2 && leaves('10-15') < 1); assert.ok(leaves('01-15') > 0 && leaves('01-15') < .6); assert.ok(Math.abs(leaves('12-31') - leaves('01-01')) < .01);
+});
+// A border that runs at a slant over a grid of squares: two surfaces, in the shares the page makes of 2 x 2 cells of 5 cm
+const slant = (m, f) => { const share = new Uint8Array(m * m * 4), cell = new Uint8Array(4 * m * m); for (let i = 0; i < 2 * m; i++) for (let j = 0; j < 2 * m; j++) { const on = f((j + .5) * .05, (i + .5) * .05) ? 1 : 0; cell[i * 2 * m + j] = on; share[((i >> 1) * m + (j >> 1)) * 4 + (on ? 0 : 1)] += 63; } return { share, cell }; };
+const read = (a, m, c, x, z) => { const u = x / .1 - .5, v = z / .1 - .5, j = Math.max(0, Math.min(m - 2, Math.floor(u))), i = Math.max(0, Math.min(m - 2, Math.floor(v))), s = u - j, t = v - i, q = (a2, b) => a[(a2 * m + b) * 4 + c]; return ((q(i, j) * (1 - s) + q(i, j + 1) * s) * (1 - t) + (q(i + 1, j) * (1 - s) + q(i + 1, j + 1) * s) * t) / 252; }; // as the graphics card reads between dots
+test('the border between two surfaces loses its steps, and nothing 20 cm inside a surface changes', () => {
+  for (const how of [ROUND.ground, ROUND.cover]) for (const [name, line] of [['slant', (x, z) => z - 2 - .31 * x], ['steps', (x, z) => z - 2 - .4 * Math.floor(x / .4) * .5], ['bump', (x, z) => x > 3 && x < 3.45 && z > 1 && z < 1.45 ? 1 : z - 3.5]]) {
+    const m = 64, { share, cell } = slant(m, (x, z) => line(x, z) > 0), out = smoothed(share, m, how), n = 2 * m; let checked = 0;
+    for (let i = 8; i < n - 8; i++) for (let j = 8; j < n - 8; j++) { const own = cell[i * n + j]; let pure = true; for (let a = -4; a <= 4 && pure; a++) for (let b = -4; b <= 4; b++) if (Math.hypot(a, b) <= 4 && cell[(i + a) * n + j + b] !== own) { pure = false; break; } if (!pure) continue; checked++; const v = read(out, m, own ? 0 : 1, (j + .5) * .05, (i + .5) * .05); assert.ok(v > .62, `${name}: ${v} at ${i} ${j}`); }
+    assert.ok(checked > 5000);
+  }
+  // How far the drawn border strays from the true slant, before and after
+  const m = 64, line = x => 2 + .31 * x, { share } = slant(m, (x, z) => z > line(x)), stray = a => { const off = []; for (let x = .6; x < 5.6; x += .02) { let z = line(x) - .4; while (read(a, m, 0, x, z) < .5) z += .002; off.push(z - line(x)); } const mean = off.reduce((p, q) => p + q) / off.length; return Math.sqrt(off.reduce((p, q) => p + (q - mean) ** 2, 0) / off.length); };
+  const before = stray(share), after = stray(smoothed(share, m, ROUND.ground)); assert.ok(after < before / 3 && after < .005, `${before} to ${after} m`);
+});
+test('smoothing keeps the sum of the surfaces and does not write into what it was given', () => {
+  const m = 64, { share } = slant(m, (x, z) => z > 2 + .31 * x), was = share.slice(), out = smoothed(share, m, ROUND.ground); assert.deepEqual(share, was); for (let o = 0; o < m * m; o++) assert.ok(Math.abs(out[o * 4] + out[o * 4 + 1] - 252) <= 3);
 });

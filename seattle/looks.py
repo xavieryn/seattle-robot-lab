@@ -35,6 +35,7 @@ SMALL = {"pitched": 6, "flat": 12}  # cells; fewer do not say which way a roof l
 # Chimneys, from the raw points
 SPIKE, TALLEST, NARROW = 0.5, 3.5, 1.3  # metres above the roof, and across
 SPIKE_POINTS = 4
+PIPE = 0.65  # metres; on a flat roof what is thinner is drawn as a pipe
 # Made up
 STOREY = 3.0  # metres
 EAVE, EAVE_THICK = 0.35, 0.18
@@ -674,9 +675,23 @@ def _foot(shape, run, base, under, boards):
 
 
 def _stack(shape, b, made, x, z, w, top):
-    """A chimney on a sloping roof, a metal vent on a flat one: a plain box up to the highest point seen."""
+    """Up to the highest point seen: on a sloping roof a chimney, on a flat one a round pipe with a hood if it is thin, else a metal box with a lid."""
     side = np.array([-1, 1, 1, -1]) * w / 2, np.array([-1, -1, 1, 1]) * w / 2
     low = float(np.nanmin(height_at(made, x + side[0], z + side[1]))) - 0.1
+    if b.roof != "pitched" and w < PIPE:
+        turn = np.arange(9) * np.pi / 4
+        ring = lambda r, h: [(x + r * np.cos(t), b.base + h, z + r * np.sin(t)) for t in turn]
+        parts = [(w * 0.3, low, w * 0.3, top - 0.12), (w * 0.5, top - 0.2, w * 0.5, top - 0.06), (w * 0.5, top - 0.06, w * 0.12, top)]
+        for r0, h0, r1, h1 in parts:
+            p, q = ring(r0, h0), ring(r1, h1)
+            for k in range(8):
+                shape.add([p[k], p[k + 1], q[k + 1], q[k]], METAL, (np.cos(turn[k] + np.pi / 8), 0.01, np.sin(turn[k] + np.pi / 8)))
+        shape.add(ring(w * 0.12, top)[:8], METAL, (0, 1, 0))
+        return
+    if b.roof != "pitched":  # the lid stands out a little over the box, and ends at the highest point seen
+        for (along, out) in (((1, 0), (0, 1)), ((0, -1), (1, 0)), ((-1, 0), (0, -1)), ((0, 1), (-1, 0))):
+            along, out = np.array(along, float), np.array(out, float)
+            shape.box(Run(np.array([x, z]) + (out - along) * w / 2, along, out, w, [], []), -0.05, w + 0.05, b.base + top - 0.08, b.base + top, 0, 0.05, METAL)
     for along, out in (((1, 0), (0, 1)), ((0, -1), (1, 0)), ((-1, 0), (0, -1)), ((0, 1), (-1, 0))):
         along, out = np.array(along, float), np.array(out, float)
         face = Run(np.array([x, z]) + (out - along) * w / 2, along, out, w, [], [])
@@ -784,14 +799,14 @@ def limits(facts):
     return [
         ("looks", "Windows, doors, colours and wall materials are illustrative, not measured",
          "No facade was measured. Windows, doors, steps, hoods, trim, foundations, eaves, brick, siding and stucco are chosen by a rule from "
-         "each building's size, height and roof, the same each time. Lights in windows are made up too. Outline and heights are measured. "
+         "each building's size, height and roof, the same each time. So are sills, lintels, blinds and how deep the glass lies. Lights in windows are made up too. Outline and heights are measured. "
          "Set Buildings to Measured to see only those."),
         ("storeys", "Storeys are estimated from height",
          f"The number of storeys is the eave height divided by about {STOREY:.0f} m. Nobody counted them."),
         ("drawn_roofs", "Roofs are drawn with straight edges",
          f"Roofs follow the 1 m laser grid as flat planes. Half of the {r['cells']} cells are within {r['median']:.2f} m of it, "
          f"{r['within_half']:.0%} within 0.5 m, 95% within {r['p95']:.1f} m; the worst are at steps, where a wall moved by up to a cell or so. "
-         "Chimneys and vents stand only where laser points show a narrow spike; their shape is a plain box."),
+         "Chimneys and vents stand only where laser points show a narrow spike; whether it is a chimney, a pipe or a metal box is a guess."),
         ("house_numbers", "House numbers are real, their place by the door is not",
          f"{shown} numbers from the city's address points are shown, where a point belongs to one building clearly. Other doors have none."),
     ]

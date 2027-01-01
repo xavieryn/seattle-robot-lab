@@ -53,7 +53,7 @@ try {
   const text = () => run('document.querySelector("output").textContent');
   for (const d of ['Runtime', 'Log', 'Page', 'Network']) await send(d + '.enable');
   await size(1440, 900);
-  const began = Date.now(); await send('Page.navigate', { url: `http://127.0.0.1:${server.address().port}/#clockSpeed=0` }); await ready();
+  const began = Date.now(); await send('Page.navigate', { url: `http://127.0.0.1:${server.address().port}/?still#clockSpeed=0` }); await ready();
   console.log(`     ready in ${((Date.now() - began) / 1000).toFixed(1)} s, on ${await run('lab.gpu')}`);
 
   // Measuring
@@ -148,6 +148,11 @@ try {
     { // each patch against the bare pavement right beside it, or sun and shade would decide
       const p = truth.ice.map(to), q = truth.beside_ice.map(to), a = await drawn(p), b = await drawn(q), both = p.map((_, k) => k).filter(k => a[k]?.what === 'ground' && b[k]?.what === 'ground'), icy = await colours(both.map(k => p[k])), clear = await colours(both.map(k => q[k]));
       const off = [0, 1, 2].map(c => middle(icy.map((v, k) => v[c] - clear[k][c]))); check(both.length > 20 && off.every(v => Math.abs(v) < 4), 'ice does not show in the plain view', `${both.length} patches, typically ${off.map(Math.round)} off the pavement beside them`);
+    }
+    { // With all detail: where green shows over a bare tree, an evergreen stands on the line of sight; the tree alone is checked below
+      const { trees } = JSON.parse(readFileSync(join(web, 'data/meta.json'), 'utf8')), bare = trees.filter(t => !t.evergreen && t.crown_m > 3), high = await run(`${JSON.stringify(bare.map(t => [t.x, t.z]))}.map(p => lab.world.up(...p))`), odd = [], known = [];
+      for (const [k, t] of bare.entries()) { const p = to([t.x, t.z, high[k] + .8 * t.height]), [c] = await colours([p]); if (!(c[1] > c[0] * 1.15 && c[1] > c[2] * 1.15)) continue; const met = await run(`lab.along(${p})`); const green = met.find(q => q.evergreen); (green ? known : odd).push(`${t.id} under ${green?.id ?? 'a yard plant'}`); }
+      check(bare.length > 40 && !odd.length && known.length < bare.length * .2, 'with all detail, green over a bare tree is an evergreen beside it', `${known.length} of ${bare.length}: ${known.join(', ')}; unexplained: ${odd.join(', ') || 'none'}`);
     }
     await run('lab.set("detail", "low")'); // the listed trees alone: real hedges and evergreens stand under some of them
     let leafy = 0, count = 0; const { trees } = JSON.parse(readFileSync(join(web, 'data/meta.json'), 'utf8')); for (const t of trees.filter(t => !t.evergreen && t.crown_m > 3)) { const c = await colours([to([t.x, t.z, t.height + 5])]); count++; if (c[0][1] > c[0][0] * 1.15 && c[0][1] > c[0][2] * 1.15) leafy++; }
@@ -279,7 +284,7 @@ try {
   }
 
   { // Links: what opens is what was sent, also in rain, in changing weather, and where one stands
-    let tab_ = 0; const visit = async hash => { await run('delete document.body.dataset.ready'); await send('Page.navigate', { url: `http://127.0.0.1:${server.address().port}/?${++tab_}#${hash}` }); await wait(300); await ready(); await wait(300); };
+    let tab_ = 0; const visit = async hash => { await run('delete document.body.dataset.ready'); await send('Page.navigate', { url: `http://127.0.0.1:${server.address().port}/?still&${++tab_}#${hash}` }); await wait(300); await ready(); await wait(300); };
     const walk = truth.gets[0], lie = () => run(`lab.lies(${JSON.stringify(walk)})`), card = () => run('document.querySelector("#trip").hidden ? "" : document.querySelector("#trip").textContent'), link = async () => { await run('lab.desk.sync()'); await wait(600); return (await run('location.hash')).slice(1); };
     await visit('clockSpeed=0&weather=rain'); check((await lie()).grip === .6, 'a paused link in the rain opens with wet grip', String((await lie()).grip));
     await visit('clockSpeed=0&weather=fog'); check((await lie()).grip === .8, 'fog leaves the pavement dry enough');
@@ -308,6 +313,11 @@ try {
     const note = () => run('document.querySelector("#note").hidden ? "" : document.querySelector("#note").textContent'); await visit('clockSpeed=0&weather=snowfall'); const summer = await note(); await run('lab.set("season", "winter"); lab.set("weather", "rain")'); const winter = await note(); await run('lab.set("weather", "clear")'); check(/Snow in summer is a picture/.test(summer) && /Rain in winter is a picture/.test(winter) && await note() === '', 'snow in summer and rain in winter are called a picture only');
     await run('lab.set("season", "summer")'); const bright = async () => { const c = await run('lab.colours([[720, 200]])'); return c[0]; }, sky = [await bright()]; await run('lab.set("weather", "overcast")'); sky.push(await bright()); const some = [[720, 200], [500, 500], [720, 600], [900, 450]], soon = await run(`lab.colours(${JSON.stringify(some)})`); await run('lab.set("quality", "high"); lab.set("quality", "auto")'); const later = await run(`lab.colours(${JSON.stringify(some)})`); check(soon.every((c, k) => c.every((v, i) => Math.abs(v - later[k][i]) < 2)), 'and completely: drawing all anew changes nothing more', `${soon.map(c => c.map(Math.round))} then ${later.map(c => c.map(Math.round))}`); check(Math.hypot(...sky[0].map((v, k) => v - sky[1][k])) > 8 && await run('lab.world.weather.name') === 'overcast', 'another weather changes the picture at once, also while paused', sky.map(c => c.map(Math.round).join()).join(' to ')); await run('lab.set("weather", "clear")');
 
+    // The robot's eye: grain on the street, none on the sky, and a street that can be read at night
+    await visit('clockSpeed=0&camera=robot&hour=0'); { const spread = async (x0, y0) => { const d = await run(`lab.dots(${x0}, ${y0}, 24)`), m = d.reduce((a, b) => a + b) / d.length; return [m, Math.sqrt(d.reduce((a, b) => a + (b - m) ** 2, 0) / d.length)]; }, ground = await spread(720, 800), skies = []; for (let x = 420; x < 1000; x += 30) if ((await drawn([[x, 40], [x + 24, 40], [x, 16], [x + 24, 16]], true)).every(s => !s)) skies.push(await spread(x, 40)); const up = skies.sort((a, b) => a[1] - b[1])[0]; check(ground[0] > 25 && ground[1] > 1.5 && ground[1] < ground[0] * .4, 'at night the robot still sees the sidewalk, with grain on it', ground.map(v => v.toFixed(1)).join(' give or take ')); check(up[1] < .6, 'and hardly any on the sky', up.map(v => v.toFixed(1)).join(' give or take ')); }
+    // The camera glides, and lands where it was sent
+    await run('delete document.body.dataset.ready'); await send('Page.navigate', { url: `http://127.0.0.1:${server.address().port}/?${++tab_}#clockSpeed=0` }); await wait(300); await ready(); await wait(2500); { const way = await run('(async () => { const p = () => lab.world.camera.position.toArray(), all = [p()]; lab.set("camera", "top"); const end = performance.now() + 900; while (performance.now() < end) { await new Promise(requestAnimationFrame); all.push(p()); } return all; })()'), last = way.at(-1), far = way.map(q => Math.hypot(...q.map((v, k) => v - last[k]))); check(far[0] > 50 && far.every((d, k) => !k || d <= far[k - 1] + 1e-6) && new Set(far.map(d => d.toFixed(1))).size > 10 && Math.abs(last[0]) < .1, 'the camera glides to another view', `${new Set(far.map(d => d.toFixed(1))).size} places on the way`); }
+
     // Street objects stand where the records and the laser put them, and made-up ones can be taken away
     const poles = truth.poles, tops = await run(`(() => { const all = [], v = new lab.world.THREE.Vector3(); lab.objects.traverse(o => { if (o.isMesh && o.castShadow) { o.updateWorldMatrix(true, false); const p = o.geometry.attributes.position; for (let k = 0; k < p.count; k++) { v.fromBufferAttribute(p, k).applyMatrix4(o.matrixWorld); all.push([v.x, v.y, v.z]); } } }); return ${JSON.stringify(poles)}.map(q => { const [x, y, z] = lab.world.put(q[0], q[2], q[1]).toArray(); let high = -1e9; for (const p of all) if (Math.hypot(p[0] - x, p[2] - z) < .25) high = Math.max(high, p[1]); return high - y; }); })()`);
     check(tops.length >= 15 && tops.every(d => Math.abs(d) < .35), 'every pole stands in its place, as high as the laser saw', `worst ${Math.max(...tops.map(Math.abs)).toFixed(2)} m of ${tops.length}`);
@@ -334,6 +344,13 @@ try {
   check(await run('document.documentElement.scrollWidth <= 390 && document.querySelector("aside").scrollWidth <= document.querySelector("aside").clientWidth'), 'no sideways scrolling at 390 px');
   check(await run('(() => { const a = document.querySelector("aside").getBoundingClientRect(); return a.height < innerHeight * .5 })()'), 'the panel leaves half the phone for the block');
   await run('document.querySelector("#fold").click()'); check(await run('["#bar", "#card", "#top", "#notreal"].map(q => document.querySelector(q).getBoundingClientRect()).every((a, k, all) => a.height && a.left >= 0 && a.right <= innerWidth && all.every((b, j) => j === k || a.bottom <= b.top || b.bottom <= a.top))'), 'on a phone the bar, the card and the top row do not cover each other');
+  { // Every control of the bar can be seen and touched, one group at a time
+    const lost = []; let many = 0; for (const tab of ['Weather', 'View', 'Delivery']) { await run(`[...document.querySelectorAll('#tabs button')].find(b => b.textContent === '${tab}').click(); lab.set('season', 'winter')`); await wait(150);
+      const seen = await run(`[...document.querySelectorAll('#bar button, #bar select, #bar input, #top button, #top select, #card h1, #less')].map(e => { const b = e.getBoundingClientRect(); return b.width ? [e.textContent.slice(0, 12) || e.id, b.left, b.top, b.right, b.bottom, document.elementFromPoint((b.left + b.right) / 2, (b.top + b.bottom) / 2)?.closest('button, select, input, h1') === e] : null; }).filter(Boolean)`); many += seen.length; lost.push(...seen.filter(([, l, a, r, b, top]) => l < 0 || a < 0 || r > 390 || b > 844 || !top).map(q => `${tab}: ${q[0]}`)); }
+    await run('[...document.querySelectorAll("#tabs button")][2].click()'); await wait(150); check(await run('document.querySelector("#notreal").getBoundingClientRect().bottom <= document.querySelector("#bar").getBoundingClientRect().top'), 'and the list of what is not real stays above the bar');
+    check(many > 40 && !lost.length, 'on a phone every control of the bar is on the screen', `${many} looked at; lost: ${lost.slice(0, 6).join(', ') || 'none'}`);
+    const tall = () => run('document.querySelector("#card").offsetHeight'), full = await tall(); await run('document.querySelector("#less").click()'); const small = await tall(); check(small < 60 && full < 844 * .3 && full > small, 'the card is small there and can be hidden', `${full} and ${small} px`); await run('document.querySelector("#less").click(); lab.set("season", "summer")');
+  }
   await shot('page-phone.png'); await rate('phone size, on this laptop');
 
   check(!crashes.some(l => /has crashed|unrecoverable/.test(l)), "Chrome's graphics process stayed up", crashes.slice(0, 3).join(' | '));
