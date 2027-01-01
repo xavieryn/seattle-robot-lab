@@ -114,7 +114,7 @@ async function start() {
   const renderer = new THREE.WebGLRenderer({ canvas: ui.canvas, antialias: true, powerPreference: 'high-performance' });
   renderer.toneMapping = THREE.NeutralToneMapping; renderer.toneMappingExposure = .82;
   renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFShadowMap; renderer.shadowMap.autoUpdate = false;
-  ui.canvas.addEventListener('webglcontextlost', () => { console.error('the graphics card dropped the page'); ui.say.textContent = 'The graphics card stopped drawing this page. Reload it; if it happens again, choose low quality under Advanced.'; });
+  ui.canvas.addEventListener('webglcontextlost', () => { console.error('the graphics card dropped the page'); ui.say.textContent = 'The browser lost its graphics and the picture stopped. Reload the page, or close this tab and open it again. The link in the address bar keeps your settings.'; });
   const scene = new THREE.Scene(), camera = new THREE.PerspectiveCamera(50, 1, .15, 6000), haze = new THREE.Color('#dbe4e6');
   scene.fog = new THREE.Fog(haze, 260, 1700);
   // What every part of the page may use. docs/PAGE.md says what each is.

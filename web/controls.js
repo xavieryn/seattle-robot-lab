@@ -74,7 +74,6 @@ export function controls({ ui, state, apply, act, photo, view, map }) {
   });
 
   ui.main.append(bar, top, small, help);
-  for (const e of [bar, top, small, ui.aside, ui.card]) for (const type of ['pointerdown', 'wheel']) e.addEventListener(type, q => q.stopPropagation(), { passive: true }); // never moves the camera
   ui.main.addEventListener('click', e => { if (e.detail && e.target.tagName === 'BUTTON') e.target.blur(); }); // after the mouse, Space is the clock again
   let soon = 0; const sync = () => { for (const f of fresh) f(); tick(); clearTimeout(soon); soon = setTimeout(history_, 400); };
   return { commit, sync, tick, chart, place, get tool() { return tool; } };

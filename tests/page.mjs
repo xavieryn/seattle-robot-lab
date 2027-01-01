@@ -19,6 +19,7 @@ const check = (ok, name, more = '') => { if (!ok) failed++; console.log(`${ok ? 
 const truth = JSON.parse(execFileSync(join(root, '.venv/bin/python'), ['tests/page_truth.py'], { cwd: root, maxBuffer: 1e8 }));
 
 const types = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.json': 'application/json', '.jpg': 'image/jpeg', '.gz': 'application/octet-stream' };
+const crashes = []; // what Chrome says when its own graphics process falls over. Seen in Chrome 159, in its text drawing, about once in 11 runs: run again
 const asked = [], swap = {}; // swap: a file served changed
 const server = createServer((q, a) => {
   const path = normalize(decodeURIComponent(new URL(q.url, 'http://x').pathname)); asked.push(path);
@@ -26,10 +27,10 @@ const server = createServer((q, a) => {
 });
 await new Promise(r => server.listen(0, '127.0.0.1', r));
 const home = mkdtempSync(join(tmpdir(), 'page-'));
-const chrome = spawn(chromePath, ['--headless=new', '--mute-audio', '--no-first-run', '--no-default-browser-check', '--remote-debugging-port=0', `--user-data-dir=${home}`,
+const chrome = spawn(chromePath, ['--headless=new', '--mute-audio', '--enable-logging=stderr', '--no-first-run', '--no-default-browser-check', '--remote-debugging-port=0', `--user-data-dir=${home}`,
   '--use-angle=metal', '--enable-gpu', '--ignore-gpu-blocklist', '--disable-gpu-vsync', '--disable-frame-rate-limit', '--window-size=1440,900', 'about:blank'], { stdio: ['ignore', 'ignore', 'pipe'] });
 try {
-  const socket = await new Promise((yes, no) => { let text = ''; chrome.stderr.on('data', d => { text += d; const m = text.match(/ws:\/\/\S+/); if (m) yes(m[0]); }); chrome.on('exit', () => no(Error('Chrome stopped: ' + text))); setTimeout(() => no(Error('Chrome did not start')), 20000); });
+  const socket = await new Promise((yes, no) => { let text = ''; chrome.stderr.on('data', d => { text += d; for (const l of String(d).split('\n')) if (/\[skia\]|insertRecording|unrecoverable error|has crashed/.test(l)) crashes.push(l.replace(/^.*?\] /, '').slice(0, 130)); const m = text.match(/ws:\/\/\S+/); if (m) yes(m[0]); }); chrome.on('exit', () => no(Error('Chrome stopped: ' + text))); setTimeout(() => no(Error('Chrome did not start')), 20000); });
   const { port } = new URL(socket), tab = (await (await fetch(`http://127.0.0.1:${port}/json`)).json()).find(t => t.type === 'page');
   const ws = new WebSocket(tab.webSocketDebuggerUrl); await new Promise(r => ws.onopen = r);
   let id = 0; const open = new Map(), errors = [], outside = [];
@@ -281,9 +282,12 @@ try {
   await run('document.querySelector("#fold").click()'); check(await run('["#bar", "#card", "#top", "#notreal"].map(q => document.querySelector(q).getBoundingClientRect()).every((a, k, all) => a.height && a.left >= 0 && a.right <= innerWidth && all.every((b, j) => j === k || a.bottom <= b.top || b.bottom <= a.top))'), 'on a phone the bar, the card and the top row do not cover each other');
   await shot('page-phone.png'); await rate('phone size, on this laptop');
 
+  check(!crashes.some(l => /has crashed|unrecoverable/.test(l)), "Chrome's graphics process stayed up", crashes.slice(0, 3).join(' | '));
   check(!errors.length, 'no console errors or warnings', errors.slice(0, 4).join(' | '));
   check(!outside.length, 'nothing is loaded from the internet', outside.join(' '));
   ws.close();
+} catch (e) { // say why, if it was Chrome
+  if (crashes.length) console.log(`Chrome's graphics process fell over, so this run says nothing about the page. Run it again. ${crashes.slice(0, 3).join(' | ')}`); throw e;
 } finally {
   chrome.kill(); server.close(); server.closeAllConnections(); await new Promise(r => chrome.exitCode !== null || chrome.signalCode ? r() : chrome.once('exit', r));
   try { rmSync(home, { recursive: true, force: true, maxRetries: 5 }); } catch { /* Chrome may still be tidying up */ }
