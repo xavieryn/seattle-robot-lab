@@ -36,3 +36,9 @@ test('ready-made scenes use allowed values only', () => {
   assert.ok(Object.keys(PRESETS).length >= 5); for (const [name, c] of Object.entries(PRESETS)) for (const [k, v] of Object.entries(c)) assert.ok(ALLOWED[k]?.(v), `${name}: ${k}`);
 });
 test('a season brings its own day', () => { assert.deepEqual(season('winter'), { season: 'winter', date: '01-15' }); assert.deepEqual(season('summer'), { season: 'summer', date: '06-21' }); });
+
+test('what is not a setting travels with the link, and bad parts are refused', () => {
+  const s = defaults(); s.changingWeather = true; const { changes, now, refused } = decode('#' + encode(s, { time: 28800, view: [1.234, 2, 3, 4] }));
+  assert.deepEqual([changes, now, refused], [{ changingWeather: true }, { time: 28800, view: [1.23, 2, 3, 4] }, []]);
+  for (const bad of ['a=%', 'hour=%E0%A4%A', 'view=1,2', 'view=1,2,3,x', 'view=1,2,3,99999', 'time=-1', 'time=']) assert.equal(decode('#' + bad).refused.length, 1, bad);
+});

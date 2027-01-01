@@ -7,7 +7,7 @@ Low has the least grip, the most drag and the fewest fronts salted. Less salt is
 ## Winter
 
 ### Grip is a choice, not a measurement
-No source covers a small rubber wheel at walking speed near 0 C. These are our picks from car tyres, shoe rubber and lab samples, which disagree. Summer uses one grip everywhere, grass included. The result for 5 cm hangs on the grip of fresh snow, so the page also shows it with 0.05 less and more. That range is about this guess; the "9 in 10" range beside it is about luck only.
+No source covers a small rubber wheel at walking speed near 0 C. These are our picks from car tyres, shoe rubber and lab samples, which disagree. Dry summer uses one grip everywhere, grass included; in rain, pavement has the grip of salted, wet pavement in the normal case. The result for 5 cm hangs on the grip of fresh snow, so the page also shows it with 0.05 less and more. That range is about this guess; the "9 in 10" range beside it is about luck only.
 
 | What | Low | Normal | High | Basis |
 |---|---|---|---|---|
@@ -53,7 +53,7 @@ It goes in 32 directions. Its wheels need grip to push it up and to keep it from
 | Longest spot with a run-up | 2 | 2 | 2 | guess, metres |
 
 ### Snow depth is a picked day, not a forecast
-One fresh fall lies evenly on open ground. Steps are rounded off, so there is more snow in gutters and less on edges. Wheels sink most of the way in. No wind, slush, thaw or footprints. The depth is a setting, from 0 to 10 cm. The light is that of 15 January at midday, and trees that drop their leaves are bare; the shape of their twigs is ours.
+One fresh fall lies evenly on open ground. Steps are rounded off, so there is more snow in gutters and less on edges. Wheels sink most of the way in. No wind, slush, thaw or footprints. The depth is a setting, from 0 to 10 cm. The date is set to 15 January, the light follows the clock, and trees that drop their leaves are bare; the shape of their twigs is ours.
 
 | What | Low | Normal | High | Basis |
 |---|---|---|---|---|

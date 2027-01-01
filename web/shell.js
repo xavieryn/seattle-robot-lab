@@ -10,13 +10,13 @@ const css = ramp => `linear-gradient(90deg, ${ramp.map(q => `rgb(${q})`)})`;
 export function shell({ title, lead, state, change }) {
   const canvas = make('canvas'), aside = make('aside', { hidden: true }), card = make('div', { id: 'card' }), main = make('main', {}, canvas, card, aside);
   document.body.append(main); canvas.setAttribute('aria-label', 'One block of Queen Anne in 3D');
-  const say = make('output'), legend = make('div', { className: 'legend' }), settings = make('div'), more = make('div'); say.setAttribute('aria-live', 'polite');
+  const say = make('output'), trip = make('p', { id: 'trip', hidden: true }), note = make('p', { id: 'note', hidden: true }), legend = make('div', { className: 'legend' }), settings = make('div'), more = make('div'); say.setAttribute('aria-live', 'polite');
   const fold = make('button', { id: 'fold', textContent: 'Close', onclick: () => open(false) }), open = on => { aside.hidden = !on; };
-  card.append(make('h1', { textContent: title }), make('p', { textContent: lead }), say, legend); aside.append(fold, make('h2', { textContent: 'Advanced' }), settings, more);
+  card.append(make('h1', { textContent: title }), make('p', { textContent: lead }), say, trip, note, legend); aside.append(fold, make('h2', { textContent: 'Advanced' }), settings, more);
   const shows = {};
   const setting = (text, coming) => { const s = make('div', { className: 'setting' + (coming ? ' coming' : '') }, make('span', {}, text, ...(coming ? [make('em', { textContent: 'coming' })] : []))); settings.append(s); return s; };
   return {
-    canvas, main, card, aside, say, more, open,
+    canvas, main, card, aside, say, trip, note, more, open,
     // Puts many values in place, then tells once which ones changed
     apply(changes) { for (const k in changes) put(state, k, changes[k]); this.show(); change(Object.keys(changes)); },
     show() { for (const k in shows) shows[k](); },

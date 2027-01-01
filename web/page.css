@@ -22,6 +22,7 @@ td, th { text-align: left; padding: 2px 8px 2px 0; font-size: 12px; vertical-ali
 
 /* The card with what was clicked, the bar, the small map */
 #card { position: absolute; top: 16px; left: 16px; width: 320px; max-height: calc(100dvh - 190px); overflow: auto; padding: 12px 14px; border-radius: 12px; background: #fffffff2; box-shadow: 0 4px 24px #0003 } #card h1 { font-size: 16px } #card p { font-size: 13px; margin: 0 } #card output { margin: 8px 0 0 }
+#trip, #note { margin: 8px 0; padding: 8px 12px; border-radius: 9px; background: #eef6f0; color: #222; font-size: 13px } #trip b, #trip small { display: block } #note { background: #fff3d6 }
 aside h2 { margin: 4px 0 8px; font-size: 16px } aside small { color: #555 }
 #top { position: absolute; top: 16px; right: 16px; display: flex; gap: 4px; padding: 4px; border-radius: 11px; background: #fffffff2; box-shadow: 0 2px 12px #0003 } #top button { flex: none; padding: 6px 10px }
 #bar { position: absolute; left: 50%; bottom: 12px; transform: translateX(-50%); max-width: calc(100vw - 24px); overflow-x: auto; padding: 8px 10px; border-radius: 14px; background: #fffffff2; box-shadow: 0 4px 24px #0003 } #bar .line { display: flex; align-items: center; gap: 8px; width: max-content; min-width: 100% } #bar .line + .line { margin-top: 6px }

@@ -32,11 +32,11 @@ export function buildings(world, solidFile) {
   }
   function tint(by, snow) { overlay = true; choose(); paint(by, snow); } // "Measured?" speaks of the measured shape, so that is what it shows
   function dress() {
-    overlay = false; paint(plain, snowy() ? white : null); uniforms.snow.value = snowy() ? 1 : 0; uniforms.grey.value = state.weather === 'clear' ? 0 : 1;
+    overlay = false; paint(plain, snowy() ? white : null); uniforms.snow.value = snowy() ? 1 : 0;
     if (state.buildings === 'illustrative' && state.detail === 'high') asked ??= new Promise(go => setTimeout(go)).then(() => world.detail('looks')).then(({ facts, arrays }) => { if (!arrays.corners) return; build(facts, arrays); ready = true; choose(); tick(); redraw(); });
     choose(); tick();
   }
-  function tick() { uniforms.dark.value = world.sun.dark; uniforms.hour.value = state.hour < 12 ? state.hour + 24 : state.hour; uniforms.wet.value = world.wet; }
+  function tick() { uniforms.dark.value = world.sun.dark; uniforms.hour.value = state.hour < 12 ? state.hour + 24 : state.hour; uniforms.wet.value = world.wet; uniforms.grey.value = world.weather?.cloud ?? 0; }
 
   function build(facts, { corners, material, house, snow, windows, doors }) {
     const houses = facts.buildings, count = material.length * 3, spots = new Float32Array(count * 3), tones = new Float32Array(count * 3), sort = new Float32Array(count * 2), from = [facts.low[0] - mid[0], facts.low[1] - lowest, facts.low[2] - mid[1]];

@@ -58,3 +58,9 @@ In Python a part has `export(block)` -> `(facts, arrays)`, `limits(facts)` -> `[
 ## For later: what weather and hour do to the robot
 
 `sky.js` exports `senses(state)`: how far it sees people, cars and curbs, noise in the ground height, missed and false obstacles. Until the robot has a perception model it returns clear-day values and `modelled: false`, and the page says "not modelled yet".
+
+## Links
+
+The address holds every setting that differs from the start, and two things that are not settings: `time`, world seconds, in changing weather, and `view`, where the camera is. A link pasted into an open page is one step for undo. What cannot be used is refused and named on the card.
+
+A setting that brings another with it (season the date, winter case the salted share) does so in `also()` in `main.js`, before the change, so that undo knows both.

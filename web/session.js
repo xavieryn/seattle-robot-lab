@@ -16,19 +16,25 @@ export const paths = (o, before = '') => Object.entries(o).flatMap(([k, v]) => v
 const copy = v => JSON.parse(JSON.stringify(v)), same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 
 // The link holds only what differs from the first values, in plain words
-export function encode(state) {
+// now: what is not a setting but belongs to the scene: `time`, world seconds, and `view`, six numbers from above or four on foot
+export function encode(state, now = {}) {
   const first = defaults(), said = paths(first).filter(k => !same(get(state, k), get(first, k))).map(k => { const v = get(state, k); return `${k}=${Array.isArray(v) ? (k === 'placed.obstacles' ? v : [v]).map(p => p.map(q => +q.toFixed(2)).join(',')).join(';') : typeof v === 'number' ? +v.toFixed(4) : v}`; });
+  for (const k of ['time', 'view']) if (now[k] !== undefined) said.push(`${k}=${[now[k]].flat().map(v => +v.toFixed(2)).join(',')}`);
   return said.length ? ['v=1', ...said].join('&') : '';
 }
 export function decode(hash) {
-  const changes = {}, refused = [], first = defaults();
+  const changes = {}, refused = [], now = {}, first = defaults();
   for (const part of hash.replace(/^#/, '').split('&').filter(Boolean)) {
-    const k = part.slice(0, part.indexOf('=')), text = decodeURIComponent(part.slice(part.indexOf('=') + 1)); if (k === 'v') { if (text !== '1') refused.push('v'); continue; }
+    const k = part.slice(0, part.indexOf('=')); let text; try { text = decodeURIComponent(part.slice(part.indexOf('=') + 1)); } catch { refused.push(k); continue; } if (k === 'v') { if (text !== '1') refused.push('v'); continue; }
+    if (k === 'time' || k === 'view') {
+      const v = text.split(',').map(q => q === '' ? NaN : +q), ok = v.every(Number.isFinite) && (k === 'time' ? v.length === 1 && v[0] >= 0 && v[0] < 1e8 : (v.length === 4 || v.length === 6) && v.every(q => Math.abs(q) < 2000));
+      if (ok) now[k] = k === 'time' ? v[0] : v; else refused.push(k); continue;
+    }
     if (!Object.hasOwn(ALLOWED, k)) { refused.push(k); continue; }
     const at = t => t.split(',').map(q => q === '' ? NaN : +q), was = get(first, k), v = k === 'placed.obstacles' ? text ? text.split(';').map(at) : [] : k.startsWith('placed.') ? at(text) : typeof was === 'number' ? text === '' ? NaN : +text : typeof was === 'boolean' ? { true: true, false: false }[text] : text;
     if (ALLOWED[k](v)) changes[k] = v; else refused.push(k);
   }
-  return { changes, refused };
+  return { changes, refused, now };
 }
 
 // Each entry is one gesture: the values before and after, of the settings it changed and no others

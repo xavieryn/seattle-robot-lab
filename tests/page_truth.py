@@ -253,4 +253,8 @@ yes[tuple(got.cells[got.reached].T)] = no[tuple(got.cells[~got.reached].T)] = Tr
 out["gets"], out["stuck"] = some(deep(yes, 0.2) & bare, 80), some(deep(no, 0.2) & bare & (label == 1), 80)
 for name, kinds in (("paved_yard", (3, 4)), ("lawn", (5,))):
     out[name] = some(sunny & clear & lawn & deep(np.isin(kind, kinds), 1), 60)
+# Poles: where the city and the laser put them, x, z and top above the page's 0
+facts, arrays = export.read_part("objects")
+out["poles"] = [[float(p[0]), float(p[1]), float(p[2]) - low] for p in arrays["poles"]]
+out["lamps"], out["lamps_seen"] = (sum(1 for p in facts["poles"] if p["light"] and (p["lamp_seen"] or not only)) for only in (False, True))
 print(json.dumps(out))

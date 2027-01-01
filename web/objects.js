@@ -87,7 +87,7 @@ export function objects(world) {
     const wires = rows(arrays.wires), poles = rows(arrays.poles);
 
     // Poles, their crossarms, and lamps
-    const lenses = [], places = [];
+    const lenses = [], places = []; let seenLamps = 0;
     poles.forEach(([x, z, high, ax, az, low, far, lx, lz, ly, light], k) => {
       const ground = up(x, z), top = high - lowest, foot = V(x, ground - .4, z), head = V(x, top, z), tone = new THREE.Color('#85705a').offsetHSL(0, -.06 * r(), .05 * (r() - .5)), told = facts.poles[k];
       real.rod(foot, head, .165, .11, tone, WOOD, 12, true);
@@ -104,7 +104,7 @@ export function objects(world) {
       if (light) {
         const into = told.lamp_seen ? real : made, y = ly - lowest, out = new THREE.Vector3(lx - x, 0, lz - z), reach = out.length(); out.normalize(); const from = V(x, y - .55, z).addScaledVector(out, .1), to = V(lx, y + .02, lz).addScaledVector(out, -.3), bend = from.clone().lerp(to, .45).setY(y + .12);
         const curve = new THREE.QuadraticBezierCurve3(from, bend, to); into.add(new THREE.TubeGeometry(curve, 10, .032, 7), '#9aa0a5', STEEL);
-        into.box(V(lx, y, lz).addScaledVector(out, .02), out, .66, .1, .27, '#8f959a', STEEL); const lens = new THREE.BoxGeometry(.42, .03, .2).applyMatrix4(new THREE.Matrix4().makeBasis(out, Y, new THREE.Vector3().crossVectors(out, Y)).setPosition(V(lx, y - .062, lz).addScaledVector(out, .06))); lenses.push(lens); places.push([lx, lz, y, reach]);
+        into.box(V(lx, y, lz).addScaledVector(out, .02), out, .66, .1, .27, '#8f959a', STEEL); const lens = new THREE.BoxGeometry(.42, .03, .2).applyMatrix4(new THREE.Matrix4().makeBasis(out, Y, new THREE.Vector3().crossVectors(out, Y)).setPosition(V(lx, y - .062, lz).addScaledVector(out, .06))); const k = told.lamp_seen ? seenLamps++ : places.length; lenses.splice(k, 0, lens); places.splice(k, 0, [lx, lz, y, reach]); // those the laser saw come first
       }
     });
 
@@ -146,14 +146,15 @@ export function objects(world) {
     real.mesh(stuff); const extra = made.mesh(stuff), flight = steps.mesh(onGround);
 
     // Lamps: a lens that glows, a soft star around it, and light lying on the ground
-    const glass = new THREE.MeshBasicMaterial({ color: '#8d8f8c' }), lensPile = pile(); for (const g of lenses) lensPile.add(g, '#ffffff', PAINT); const lens = lensPile.mesh(glass); lens.castShadow = false;
+    const glass = new THREE.MeshBasicMaterial({ color: '#8d8f8c' }), lensMeshes = [lenses.slice(0, seenLamps), lenses.slice(seenLamps)].map(some => { const q = pile(); for (const g of some) q.add(g, '#ffffff', PAINT); const m = q.mesh(glass); if (m) m.castShadow = false; return m; });
     const dot = document.createElement('canvas'); dot.width = dot.height = 64; { const c = dot.getContext('2d'), f = c.createRadialGradient(32, 32, 0, 32, 32, 32); f.addColorStop(0, 'rgba(255,255,255,1)'); f.addColorStop(.12, 'rgba(255,255,255,.55)'); f.addColorStop(.4, 'rgba(255,255,255,.1)'); f.addColorStop(1, 'rgba(255,255,255,0)'); c.fillStyle = f; c.fillRect(0, 0, 64, 64); }
     const halo = new THREE.Points(new THREE.BufferGeometry().setFromPoints(places.map(([x, z, y]) => V(x, y - .1, z))), new THREE.PointsMaterial({ map: new THREE.CanvasTexture(dot), color: '#ffd9a0', size: 2.6, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending })); group.add(halo);
-    const wide = 13, cut = phone ? 1 : .5, p = [], strength = [], index = []; for (const [lx, lz, y] of places) { const n = Math.round(2 * wide / cut), first = p.length / 3, ok = []; for (let i = 0; i <= n; i++) for (let j = 0; j <= n; j++) { const x = lx - wide + j * cut, z = lz - wide + i * cut, d = Math.hypot(x - lx, z - lz), there = inside(x, z); ok.push(there && d < wide); const h = there ? y - up(x, z) : 8, c = h / Math.hypot(h, d); p.push(x - mid[0], 0, z - mid[1]); strength.push(d < wide ? c ** 3 * Math.min(1, (wide - d) / 5) : 0); } for (let i = 0; i < n; i++) for (let j = 0; j < n; j++) { const a = i * (n + 1) + j; if (ok[a] && ok[a + 1] && ok[a + n + 1] && ok[a + n + 2]) index.push(...[a, a + n + 1, a + 1, a + 1, a + n + 1, a + n + 2].map(v => v + first)); } }
-    const shine = new THREE.BufferGeometry(); shine.setAttribute('position', new THREE.Float32BufferAttribute(p, 3)); shine.setAttribute('strength', new THREE.Float32BufferAttribute(strength, 1)); shine.setIndex(index);
+    const wide = 13, cut = phone ? 1 : .5, p = [], strength = [], index = []; let sure = 0; for (const [which, [lx, lz, y]] of places.entries()) { if (which === seenLamps) sure = index.length; const n = Math.round(2 * wide / cut), first = p.length / 3, ok = []; for (let i = 0; i <= n; i++) for (let j = 0; j <= n; j++) { const x = lx - wide + j * cut, z = lz - wide + i * cut, d = Math.hypot(x - lx, z - lz), there = inside(x, z); ok.push(there && d < wide); const h = there ? y - up(x, z) : 8, c = h / Math.hypot(h, d); p.push(x - mid[0], 0, z - mid[1]); strength.push(d < wide ? c ** 3 * Math.min(1, (wide - d) / 5) : 0); } for (let i = 0; i < n; i++) for (let j = 0; j < n; j++) { const a = i * (n + 1) + j; if (ok[a] && ok[a + 1] && ok[a + n + 1] && ok[a + n + 2]) index.push(...[a, a + n + 1, a + 1, a + 1, a + n + 1, a + n + 2].map(v => v + first)); } }
+    if (seenLamps === places.length) sure = index.length; const shine = new THREE.BufferGeometry(); shine.setAttribute('position', new THREE.Float32BufferAttribute(p, 3)); shine.setAttribute('strength', new THREE.Float32BufferAttribute(strength, 1)); shine.setIndex(index);
     const pool = new THREE.Mesh(shine, new THREE.ShaderMaterial({ uniforms: { lamps }, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, polygonOffset: true, polygonOffsetFactor: -6, polygonOffsetUnits: -60, vertexShader: 'attribute float strength; varying float s; void main() { s = strength; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.); }', fragmentShader: 'varying float s; uniform float lamps; void main() { gl_FragColor = vec4(vec3(1., .74, .44) * s * lamps * .55, 1.); }' })); pool.renderOrder = 2; pool.frustumCulled = false; group.add(pool);
     const lay = () => { const q = shine.attributes.position; for (let k = 0; k < q.count; k++) { const x = q.getX(k) + mid[0], z = q.getZ(k) + mid[1]; q.setY(k, inside(x, z) ? over(x, z) + .03 : 0); } q.needsUpdate = true; }; // on the ground, or the snow on it
-    const middle = row(arrays.steps, 20); return { guessed, extra, flight, glass, halo, pool, lay, middle, off: new THREE.Color('#8d8f8c'), on: new THREE.Color('#fff0d2') };
+    const middle = row(arrays.steps, 20); const onlySeen = on => { halo.geometry.setDrawRange(0, on ? seenLamps : Infinity); shine.setDrawRange(0, on ? sure : Infinity); if (lensMeshes[1]) lensMeshes[1].visible = !on; };
+    return { guessed, extra, onlySeen, flight, glass, halo, pool, lay, middle, off: new THREE.Color('#8d8f8c'), on: new THREE.Color('#fff0d2') };
   }
 
   function tick() {
@@ -164,7 +165,7 @@ export function objects(world) {
     const high = state.detail !== 'low'; group.visible = high && !!built;
     if (high && !asked) { asked = true; setTimeout(async () => { try { built = build(await world.detail('objects')); } catch (e) { asked = false; console.error(e); return; } dress(); renderer.shadowMap.needsUpdate = true; world.redraw(); }); }
     if (!high || !built) return;
-    const bare = state.buildings === 'measured'; built.guessed.visible = built.extra.visible = !bare;
+    const bare = state.buildings === 'measured'; built.guessed.visible = built.extra.visible = !bare; built.onlySeen(bare);
     snow.value = snowy() ? 1 : 0; built.flight.position.y = snowy() ? snowAt(at(built.middle[0], built.middle[1])) : 0; built.lay(); tick(); renderer.shadowMap.needsUpdate = true;
   }
   return { dress, tick, pickable, group };

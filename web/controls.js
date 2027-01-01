@@ -1,7 +1,7 @@
 // The bar at the bottom, the small map, the tools and the keys. They only set settings; main.js does the rest.
 import { make } from './shell.js';
 import { get } from './state.js';
-import { PRESETS, decode, encode, history, season } from './session.js';
+import { PRESETS, decode, encode, history, paths, season } from './session.js';
 import { daylight } from './sun.js';
 
 const SPEEDS = [[1, 'Real time'], [24, 'Day in 1 h'], [72, 'Day in 20 min'], [1440, 'Day in 1 min']], CAMERAS = [['orbit', 'Above'], ['top', 'Top'], ['walk', 'Walk'], ['robot', "Robot's eye"]];
@@ -12,7 +12,9 @@ const KEYS = [['Space', 'stop or start the clock'], ['1 2 3 4', 'speed of the cl
 export function controls({ ui, state, apply, act, photo, view, map }) {
   const past = history(), fresh = []; let speed = state.clockSpeed || 72, tool = null, held = null;
   // A change by the visitor: kept for undo
-  function commit(changes, before = Object.fromEntries(Object.keys(changes).map(k => [k, get(state, k)]))) { past.push(before, changes); apply(changes); }
+  function commit(asked, held) {
+    const changes = view.also(asked), before = held ?? Object.fromEntries(Object.keys(changes).map(k => [k, get(state, k)])); past.push(before, changes); apply(changes);
+  }
   const button = (text, title, onclick, more = {}) => { const b = make('button', { textContent: text, title, onclick, ...more }); return b; };
   const pick = (name, options, now, set) => { const s = make('select', { title: name }, ...options.map(([value, textContent]) => make('option', { value, textContent }))); s.setAttribute('aria-label', name); s.onchange = () => { set(s.value); s.blur(); }; fresh.push(() => { s.value = now(); }); return s; };
   const row = (name, options, now, set) => { const d = make('div', { className: 'row' }); d.setAttribute('role', 'group'); d.setAttribute('aria-label', name); for (const [v, text] of options) d.append(button(text, name, () => set(v))); fresh.push(() => options.forEach(([v], k) => d.children[k].setAttribute('aria-pressed', String(v === now())))); return d; };
@@ -53,7 +55,7 @@ export function controls({ ui, state, apply, act, photo, view, map }) {
   const help = make('div', { id: 'keys', hidden: true }, make('b', { textContent: 'Keys' }), make('table', {}, ...KEYS.map(([k, t]) => make('tr', {}, make('th', { textContent: k }), make('td', { textContent: t }))))), ask = () => { help.hidden = !help.hidden; };
   const scene = make('select', { title: 'Ready-made scenes', id: 'scenes' }, make('option', { value: '', textContent: 'Scenes' }), ...Object.keys(PRESETS).map(textContent => make('option', { textContent }))); scene.setAttribute('aria-label', 'Ready-made scenes'); scene.onchange = () => { if (scene.value) commit(PRESETS[scene.value]); scene.value = ''; scene.blur(); };
   const share = button('Share', 'Copy a link to this scene', async () => { history_(); try { await navigator.clipboard.writeText(location.href); share.textContent = 'Link copied'; } catch { share.textContent = 'Link is in the address bar'; } setTimeout(() => { share.textContent = 'Share'; }, 2000); });
-  const history_ = () => window.history.replaceState(null, '', '#' + encode(state)); // the address holds the scene
+  const history_ = () => window.history.replaceState(null, '', '#' + encode(state, view.now())); // the address holds the scene
   const top = make('div', { id: 'top' }, scene, share, button('Photo', 'Save a picture (P)', photo), button('?', 'Keys', ask), button('Advanced', 'All other settings', () => ui.open(ui.aside.hidden)));
 
   // Small map, seen from above, north up
@@ -75,6 +77,10 @@ export function controls({ ui, state, apply, act, photo, view, map }) {
 
   ui.main.append(bar, top, small, help);
   ui.main.addEventListener('click', e => { if (e.detail && e.target.tagName === 'BUTTON') e.target.blur(); }); // after the mouse, Space is the clock again
+  addEventListener('hashchange', e => { // a link pasted into an open page: one step for undo
+    const { changes, refused, now } = decode(new URL(e.newURL).hash), all = {}; for (const k of paths(view.first)) { const v = changes[k] ?? get(view.first, k); if (JSON.stringify(v) !== JSON.stringify(get(state, k))) all[k] = v; }
+    view.arrive(all, now, refused, () => { if (Object.keys(all).length) commit(all); });
+  });
   let soon = 0; const sync = () => { for (const f of fresh) f(); tick(); clearTimeout(soon); soon = setTimeout(history_, 400); };
   return { commit, sync, tick, chart, place, get tool() { return tool; } };
 }

@@ -27,4 +27,7 @@ SOFTWARE.
 
 three.js 0.188.0, https://threejs.org : web/vendor/three, unchanged. MIT, see web/vendor/three/LICENSE.
 
-Pictures from Poly Haven, CC0: see web/assets/LICENSES.md.
+Pictures from Poly Haven, CC0: see web/assets/LICENSES.md, LICENSES_buildings.md, LICENSES_plants.md and LICENSES_sky.md.
+
+web/data/objects.gz and data/pinned/osm.json hold data of OpenStreetMap (hydrant, crossings, street facts),
+© OpenStreetMap contributors, under the Open Database License 1.0: https://www.openstreetmap.org/copyright
