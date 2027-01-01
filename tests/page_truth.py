@@ -233,7 +233,7 @@ def both(case="normal", climb=0.08, any_corner=False, seed=plan.seed, **more):
 
 
 out["cases"] = {c: both(c)[0] for c in seasons.CASES}
-out["mixed"] = [dict(set=dict(salted=a, roads=b, depth=c, seed=d, climb=e, corners="any" if f else "mapped"),
+out["mixed"] = [dict(set={"saltedSidewalks": a, "saltedRoads": b, "snowDepth": c, "seed": d, "robot.climb": e, "robot.crossing": "any" if f else "mapped"},
                      **both(salted=a, roads=b, depth=c, seed=d, climb=e, any_corner=f)[0])
                 for a, b, c, d, e, f in ((0, 0.5, 0.02, 3, 0.08, False), (0.17, 0, 0.035, 12, 0.08, True), (0.62, 1, 0.05, 99, 0.1, False),
                                          (1, 0.3, 0.1, 0, 0.1, True), (0.5, 0.5, 0, 47, 0.08, False))]

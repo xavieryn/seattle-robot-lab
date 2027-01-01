@@ -9,6 +9,7 @@ import hashlib
 import itertools
 import json
 import re
+from collections import namedtuple
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
@@ -17,10 +18,12 @@ import shapely
 from scipy.interpolate import RegularGridInterpolator
 from scipy.ndimage import distance_transform_edt, maximum_filter
 
-from seattle import curbs, fetch, frame, ground, reach, seasons, things
+from seattle import curbs, fetch, frame, greenery, ground, looks, objects, reach, seasons, things
 
 OUT = Path(__file__).resolve().parent.parent / "web" / "data"
 STEP = 0.002  # metres, of the heights in the file
+PARTS = {"looks": looks, "objects": objects, "greenery": greenery}  # detail, loaded after the plain block
+Block = namedtuple("Block", "g buildings trees points")
 STAMP = 16  # letters of the stamp at the end of every file
 ROOF, ROOF_FILLED, WALL = range(3)
 SNOW = 4  # added to the kind of a roof triangle that holds snow
@@ -294,6 +297,30 @@ def stamp(g, buildings, trees):
 
 def _pack(path, version, *arrays):
     path.write_bytes(gzip.compress(b"".join(np.ascontiguousarray(a).tobytes() for a in arrays) + version.encode(), 9, mtime=0))
+
+
+def write_part(name, block, version, out=OUT):
+    """One detail file: a line that says what is in it, the numbers, the stamp."""
+    facts, arrays = PARTS[name].export(block)
+    arrays = {k: np.ascontiguousarray(a) for k, a in arrays.items()}
+    kinds = [dict(name=k, type=a.dtype.str[1:], shape=a.shape) for k, a in arrays.items()]
+    if bad := [k["name"] for k in kinds if k["type"] not in ("u1", "u2", "u4", "i1", "i2", "i4", "f4")]:
+        raise ValueError(f"{name}: the page cannot read the type of {bad}")
+    head = json.dumps(dict(facts=facts, arrays=kinds), separators=(",", ":")).encode() + b"\n"
+    (Path(out) / f"{name}.gz").write_bytes(gzip.compress(head + b"".join(a.tobytes() for a in arrays.values()) + version.encode(), 9, mtime=0))
+    return facts
+
+
+def read_part(name, folder=OUT):
+    """(facts, arrays) as the page reads them."""
+    body = gzip.decompress((Path(folder) / f"{name}.gz").read_bytes())
+    end = body.index(b"\n")
+    head, at, arrays = json.loads(body[:end]), end + 1, {}
+    for k in head["arrays"]:
+        count = int(np.prod(k["shape"]))
+        arrays[k["name"]] = np.frombuffer(body, k["type"], count, at).reshape(k["shape"])
+        at += arrays[k["name"]].nbytes
+    return head["facts"], arrays
 
 
 def _delta(a):
@@ -604,9 +631,12 @@ def write(g, buildings, trees, out=OUT, plan=None, routes=None):
             dict(name="Poly Haven", what="asphalt, concrete and grass pictures: materials, not photos of this block", licence="CC0",
                  date="downloaded 2026-12-31", url="https://polyhaven.com/license"),
             dict(name="three.js", what="3D drawing, version 0.188.0", licence="MIT", date="copied 2026-12-31", url="https://threejs.org"),
+            *(c for part in PARTS.values() for c in part.CREDITS),
         ])
     (out / "meta.json").write_text(json.dumps(meta, separators=(",", ":")))
-    (out / "limits.json").write_text(json.dumps(dict(version=version, items=limits(g, buildings, trees, stable)), indent=1))
+    block = Block(g, buildings, trees, fetch.lidar())
+    told = [dict(id=i, title=title, text=text, links=[]) for name, part in PARTS.items() for i, title, text in part.limits(write_part(name, block, version, out))]
+    (out / "limits.json").write_text(json.dumps(dict(version=version, items=limits(g, buildings, trees, stable) + told), indent=1))
     for job in jobs:
         job.result()
 

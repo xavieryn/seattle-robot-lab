@@ -1,12 +1,17 @@
 // One block of Queen Anne: draws it, measures it, and says what is measured and what is not.
 import * as THREE from 'three';
 import { OrbitControls } from './vendor/three/addons/OrbitControls.js';
-import { Sky } from './vendor/three/addons/Sky.js';
 import { shell, make, VIRIDIS, blend } from './shell.js';
 import { ways } from './reach.js';
+import { advance, defaults, get, random, unpack } from './state.js';
+import { sky } from './sky.js';
+import { ground } from './ground.js';
+import { buildings } from './buildings.js';
+import { plants } from './trees.js';
+import { objects } from './objects.js';
+import { greenery } from './greenery.js';
 
-// Every setting is here. Later parts add keys, and a branch in change().
-const state = { view: 'orbit', measure: 'on', overlay: 'none', climb: .08, corners: 'mapped', season: 'summer', snow: 'normal', salted: .5, roads: .5, depth: .02, seed: 0, sky: 'sun', people: 'off', cars: 'off' };
+const state = defaults();
 const ROAD = 0, CURB = 1, SIDEWALK = 2, RAMP = 3, BUILDING = 6, MEASURED = 1, MODELLED = 2;
 const SURFACES = ['road', 'curb', 'sidewalk', 'ramp', 'verge', 'yard', 'building'];
 const EYE = 1.6, SPEED = 1.6; // metres, metres per second
@@ -16,7 +21,7 @@ const DRY = 0, WET = 1, FRESH = 2, PACKED = 3, ICE = 4, HIDDEN = 5; // what lies
 const load = async (f, how) => { const r = await fetch(f, how); if (!r.ok) throw Error(`${f} did not load`); return r; };
 const unzip = async f => new Uint8Array(await new Response((await load(f)).body.pipeThrough(new DecompressionStream('gzip'))).arrayBuffer());
 const metres = (v, k = 2) => `${v.toFixed(k)} m`, percent = v => `${Math.round(v * 100)}%`;
-const random = seed => () => { seed = (seed + 0x6D2B79F5) | 0; let t = Math.imul(seed ^ seed >>> 15, 1 | seed); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; };
+const colour = c => new THREE.Color(c);
 
 let change = () => {};
 const ui = shell({ title: 'One block of Queen Anne, Seattle', lead: 'Real scale, 160 by 160 m, from public data. Click two points to measure.', state, change: key => change(key) });
@@ -46,33 +51,33 @@ async function start() {
   const packed = Uint8Array.from({ length: 256 }, (_, z) => { const k = z - winter.needs.length - 1; return k >= 0 && k < 2 * winter.streets.length && k % 2 ? 1 : 0; }); // zones of road that cars pack
   const walks = new Uint32Array(S.reduce((s, v) => s + (v === SIDEWALK || v === RAMP), 0));
   for (let k = 0, w = 0; k < n * n; k++) if (S[k] === SIDEWALK || S[k] === RAMP) walks[w++] = k;
-  const snowy = () => state.season === 'winter', snowAt = k => { if (!snowy() || open[zone[k]]) return 0; const d = state.depth, more = (drape[k] - winter.drape_zero) * winter.drape_step; return (d + Math.max(-.7 * d, Math.min(d, more))) * reaches[k] * winter.cover_step * (packed[zone[k]] ? 1 - winter.sink : 1); };
+  const snowy = () => state.season === 'winter', snowAt = k => { if (!snowy() || open[zone[k]]) return 0; const d = state.snowDepth, more = (drape[k] - winter.drape_zero) * winter.drape_step; return (d + Math.max(-.7 * d, Math.min(d, more))) * reaches[k] * winter.cover_step * (packed[zone[k]] ? 1 - winter.sink : 1); };
   function streetsFor(share) { // whole streets, as many as come closest to the share of road area
     const all = winter.road_cells.reduce((a, b) => a + b, 0); let sum = 0, best = 0, count = 0; luck().road_order.forEach((k, i) => { sum += winter.road_cells[k]; if (Math.abs(sum - share * all) < Math.abs(best - share * all)) { best = sum; count = i + 1; } });
     return { streets: luck().road_order.slice(0, count), real: best / all };
   }
   function salt() { // the same rule as seasons.py: fronts in a fixed order, a ramp when both its fronts are done, whole streets
-    fronts = Math.floor(state.salted * luck().order.length + .5); const done = new Set(luck().order.slice(0, fronts)); open.fill(0); winter.needs.forEach((q, k) => { open[k + 1] = q.every(f => done.has(f)) ? 1 : 0; });
-    salty = streetsFor(state.roads).streets; for (const k of salty) open[winter.needs.length + 1 + 2 * k] = open[winter.needs.length + 2 + 2 * k] = 1;
+    fronts = Math.floor(state.saltedSidewalks * luck().order.length + .5); const done = new Set(luck().order.slice(0, fronts)); open.fill(0); winter.needs.forEach((q, k) => { open[k + 1] = q.every(f => done.has(f)) ? 1 : 0; });
+    salty = streetsFor(state.saltedRoads).streets; for (const k of salty) open[winter.needs.length + 1 + 2 * k] = open[winter.needs.length + 2 + 2 * k] = 1;
     let some = 0; for (const k of walks) some += open[zone[k]]; saltedArea = some / walks.length;
   }
   function lies(k) { // what lies on a cell
     if (!snowy()) return DRY; const cleared = open[zone[k]], s = S[k], icy = (cleared || s === ROAD) && (s === ROAD || s === SIDEWALK || s === RAMP) && frozen(k);
-    return cleared || !state.depth ? icy ? ICE : WET : icy ? HIDDEN : packed[zone[k]] ? PACKED : FRESH;
+    return cleared || !state.snowDepth ? icy ? ICE : WET : icy ? HIDDEN : packed[zone[k]] ? PACKED : FRESH;
   }
-  const caseOf = () => ['low', 'normal', 'high'].indexOf(state.snow), slopes = new Uint32Array(256); for (const k of walks) slopes[slopeCode[block(k)]]++;
+  const caseOf = () => ['low', 'normal', 'high'].indexOf(state.winterCase), slopes = new Uint32Array(256); for (const k of walks) slopes[slopeCode[block(k)]]++;
   const upTo = climb => { const most = Math.floor(climb / winter.slope_step + 1e-6); let ok = 0; for (let v = 0; v <= Math.min(most, 255); v++) ok += slopes[v]; return ok / walks.length; };
   function limit(what) { // grip, drag, steepest climb and the share of sidewalk no steeper, as in seasons.py
     if (!snowy() && what !== DRY) return undefined; const name = winter.names[what], c = snowy() ? caseOf() : 1, grip = winter.grip[name][c], base = winter.drag[name][c];
-    const drag = what === FRESH || what === HIDDEN ? Math.max(Math.round(base * state.depth / winter.drag_depth * 1e6) / 1e6, winter.drag['packed snow'][c]) : base, climb = Math.round((grip - drag) * 1e6) / 1e6; return { grip, drag, climb, share: upTo(climb) };
+    const drag = what === FRESH || what === HIDDEN ? Math.max(Math.round(base * state.snowDepth / winter.drag_depth * 1e6) / 1e6, winter.drag['packed snow'][c]) : base, climb = Math.round((grip - drag) * 1e6) / 1e6; return { grip, drag, climb, share: upTo(climb) };
   }
   const steepest = () => winter.names.map((_, v) => Math.floor((limit(v)?.climb ?? -1) / winter.slope_step + 1e-6)); // in steps of the slopes, below 0 where it is stuck
   function within() { const most = steepest(); let ok = 0; for (const k of walks) if (slopeCode[block(k)] <= most[lies(k)]) ok++; return ok / walks.length; }
   // The network: where it gets there and back. Worked out once for each set of settings; the picture and the number are the same.
   const travel = ways({ n, cell, edge: [x0 - cell / 2, z0 - cell / 2], islands, slope: slopeCode, turn: turnCode, home: home0, slopeStep: winter.slope_step, reach: winter.reach }); let trip = null, tripFor = '';
   function reached() {
-    const now = JSON.stringify(['season', 'climb', 'corners', ...(snowy() ? ['snow', 'salted', 'roads', 'depth', 'seed'] : [])].map(k => state[k])); if (now === tripFor) return trip; tripFor = now;
-    const what = winter.names.map((_, k) => limit(k) ?? { grip: 0, drag: 0 }); return trip = travel({ lies, grip: what.map(q => q.grip), drag: what.map(q => q.drag), climb: state.climb, any: state.corners === 'any' });
+    const now = JSON.stringify(['season', 'robot.climb', 'robot.crossing', ...(snowy() ? ['winterCase', 'saltedSidewalks', 'saltedRoads', 'snowDepth', 'seed'] : [])].map(k => get(state, k))); if (now === tripFor) return trip; tripFor = now;
+    const what = winter.names.map((_, k) => limit(k) ?? { grip: 0, drag: 0 }); return trip = travel({ lies, grip: what.map(q => q.grip), drag: what.map(q => q.drag), climb: state.robot.climb, any: state.robot.crossing === 'any' });
   }
 
   // Measuring
@@ -106,138 +111,20 @@ async function start() {
   renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFShadowMap; renderer.shadowMap.autoUpdate = false;
   const scene = new THREE.Scene(), camera = new THREE.PerspectiveCamera(50, 1, .15, 6000), haze = new THREE.Color('#dbe4e6');
   scene.fog = new THREE.Fog(haze, 260, 1700);
-  const toSun = new THREE.Vector3(), light = new THREE.DirectionalLight(), wide = 122, fill = new THREE.HemisphereLight();
-  light.castShadow = true; light.shadow.mapSize.setScalar(phone ? 2048 : 4096);
-  Object.assign(light.shadow.camera, { left: -wide, right: wide, top: wide, bottom: -wide, near: 100, far: 500 }); light.shadow.normalBias = .06; light.shadow.bias = -.0004;
-  scene.add(light, light.target, fill);
-  const dome = new Sky(); dome.scale.setScalar(5000); scene.add(dome);
-  for (const [k, v] of Object.entries({ rayleigh: 1.1, mieCoefficient: .004, mieDirectionalG: .8, cloudCoverage: .25, cloudDensity: .3 })) if (dome.material.uniforms[k]) dome.material.uniforms[k].value = v;
-  const airs = {}, prefilter = new THREE.PMREMGenerator(renderer);
-  function air() { // sun and sky for the season: half past three in July, or midday in January; or clouds, with no sun and no shadows
-    const cloudy = state.sky === 'cloud', name = cloudy ? 'cloud' : state.season, cold = snowy(); toSun.set(...meta.sun[state.season]);
-    light.position.copy(toSun).multiplyScalar(300); light.color.set(cold ? '#ffe6c8' : '#ffedd2'); light.intensity = cloudy ? 0 : cold ? 4.6 : 5.2; light.castShadow = !cloudy; light.shadow.normalBias = cold ? .2 : .06; // a low sun needs more
-    fill.color.set(cloudy ? '#e8ecef' : cold ? '#d3e0f0' : '#dfe6ea'); fill.groundColor.set(cold ? '#a9adb3' : '#7d7768'); fill.intensity = cloudy ? 2.6 : cold ? 1.25 : 1.5;
-    haze.set(cloudy ? '#cfd4d8' : cold ? '#e2e7ea' : '#dbe4e6'); scene.background = haze; dome.visible = !cloudy; dome.material.uniforms.sunPosition.value.copy(toSun);
-    if (!airs[name]) { // light from the sky, once for each, without the sun's disc: the lamp above is the sun
-      const only = new THREE.Scene(), disc = dome.material.uniforms.showSunDisc, floor = new THREE.Mesh(new THREE.CircleGeometry(4000, 32).rotateX(-Math.PI / 2).translate(0, -40, 0), new THREE.MeshBasicMaterial({ color: '#5d6358' }));
-      if (disc) disc.value = 0; only.background = new THREE.Color('#c4cace'); if (!cloudy) only.add(dome); only.add(floor); airs[name] = prefilter.fromScene(only, 0, 1, 10000).texture; scene.add(dome); if (disc) disc.value = 1;
-    }
-    scene.environment = airs[name]; scene.environmentIntensity = .3; renderer.shadowMap.needsUpdate = true;
-  }
-
-  // Textures over the whole block, one dot for 2 x 2 cells
-  const m = half, soft = (data, format, type) => { const t = new THREE.DataTexture(data, m, m, format, type); t.magFilter = THREE.LinearFilter; t.minFilter = THREE.LinearMipmapLinearFilter; t.generateMipmaps = true; t.anisotropy = 8; t.needsUpdate = true; return t; };
-  const four = k => [k, k + 1, k + n, k + n + 1], each = f => { for (let i = 0; i < m; i++) for (let j = 0; j < m; j++) f(i * m + j, 2 * i * n + 2 * j, i, j); };
-  const kinds = new Uint8Array(m * m * 4), lean = new Uint16Array(m * m * 2), half16 = THREE.DataUtils.toHalfFloat;
-  each((o, k, i, j) => {
-    for (const c of four(k)) { const s = S[c]; if (s === ROAD) kinds[o * 4] += 63; else if (s === SIDEWALK || s === CURB) kinds[o * 4 + 1] += 63; else if (s === RAMP) kinds[o * 4 + 2] += 63; else if (!Q[c]) kinds[o * 4 + 3] += 63; }
-    const r = 2 * i, c = 2 * j, slope = (w, across) => { const a = Math.max(0, (across ? c : r) - w), b = Math.min(n - 1, (across ? c : r) + w); return (across ? H[r * n + b] - H[r * n + a] : H[b * n + c] - H[a * n + c]) * step / ((b - a) * cell); };
-    for (const across of [1, 0]) { const wide = slope(6, across), near = slope(2, across); lean[o * 2 + (across ? 0 : 1)] = half16(Math.abs(wide - near) > .1 ? near : wide); }
-  });
-  const kindsMap = soft(kinds, THREE.RGBAFormat, THREE.UnsignedByteType), leanMap = soft(lean, THREE.RGFormat, THREE.HalfFloatType);
-  const paint = new Uint8Array(m * m * 4), paintMap = soft(paint, THREE.RGBAFormat, THREE.UnsignedByteType);
-  const snow = new Uint8Array(m * m * 4), snowMap = soft(snow, THREE.RGBAFormat, THREE.UnsignedByteType); // depth, 255 for the deepest there can be; packed by cars; salted and wet
-  const loader = new THREE.TextureLoader(), picture = (f, colour) => { const t = loader.load(`assets/${f}.jpg`, () => redraw()); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = 8; if (colour) t.colorSpace = THREE.SRGBColorSpace; return t; };
-
-  // Ground: one material that looks up what lies where
-  const uniforms = { kindsMap: { value: kindsMap }, leanMap: { value: leanMap }, paintMap: { value: paintMap }, snowMap: { value: snowMap }, snowStep: { value: 2 * winter.deepest }, painted: { value: 0 }, corner: { value: new THREE.Vector4(left - mid[0], back - mid[1], right - left, front - back) } };
-  for (const f of ['asphalt', 'concrete', 'grass']) { uniforms[f] = { value: picture(f, true) }; uniforms[f + 'N'] = { value: picture(f + '_normal') }; }
-  const groundMaterial = new THREE.MeshStandardMaterial({ roughness: 1 });
-  groundMaterial.onBeforeCompile = s => {
-    Object.assign(s.uniforms, uniforms);
-    s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vSpot;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvSpot = position;');
-    s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>
-      varying vec3 vSpot; uniform float snowStep; uniform sampler2D kindsMap, leanMap, paintMap, snowMap, asphalt, concrete, grass, asphaltN, concreteN, grassN; uniform float painted; uniform vec4 corner;
-      // A picture as light and dark around its own mean, at two sizes and angles so that its repeat does not show
-      vec3 grain(sampler2D t, vec2 p, float size, vec3 mean) { vec3 a = texture2D(t, p / size).rgb, b = texture2D(t, mat2(.8, -.6, .6, .8) * p / (size * 3.7)).rgb; return mix(a, b, .45) / mean; }`)
-      .replace('#include <map_fragment>', `
-      vec2 spot = (vSpot.xz - corner.xy) / corner.zw; vec4 w = texture2D(kindsMap, spot) * 1.012; float green = max(0., 1. - w.r - w.g - w.b);
-      vec3 lawn = vec3(.115, .135, .055), base = vec3(.105, .107, .11) * grain(asphalt, vSpot.xz, 4.04, vec3(.237, .222, .21)) * w.r + vec3(.40, .385, .355) * grain(concrete, vSpot.xz, 2.5, vec3(.145, .125, .098)) * w.g + vec3(.44, .40, .32) * grain(concrete, vSpot.xz, 2.5, vec3(.145, .125, .098)) * w.b;
-      // Ground without laser points stays plain: no blades of grass where nothing was seen
-      base += green * lawn * mix(grain(grass, vSpot.xz, 2.51, vec3(.156, .118, .048)), vec3(1.), clamp(w.a / max(green, .01), 0., 1.));
-      vec4 lying = texture2D(snowMap, spot); float white = smoothstep(.0005, .003, lying.r * snowStep);
-      base *= mix(1., .58, lying.b); // wet concrete is darker
-      vec3 fresh = vec3(.80, .83, .87) * mix(1., grain(concrete, vSpot.xz, 5., vec3(.145, .125, .098)).r, .06), packed = vec3(.50, .51, .53) * mix(vec3(1.), grain(asphalt, vSpot.xz, 4.04, vec3(.237, .222, .21)), .35);
-      base = mix(base, mix(fresh, packed, lying.g), white);
-      diffuseColor.rgb = base; vec4 over = texture2D(paintMap, spot); diffuseColor.rgb = mix(diffuseColor.rgb, over.rgb / max(over.a, .01), over.a * painted);`)
-      .replace('#include <normal_fragment_begin>', `
-      vec2 tilt = texture2D(leanMap, spot).rg, one = vec2(1. / ${m}., 0.);
-      tilt += vec2(texture2D(snowMap, spot + one.xy).r - texture2D(snowMap, spot - one.xy).r, texture2D(snowMap, spot + one.yx).r - texture2D(snowMap, spot - one.yx).r) * snowStep / ${(4 * cell).toFixed(3)};
-      vec2 bump = (texture2D(asphaltN, vSpot.xz / 4.04).xy * w.r + texture2D(concreteN, vSpot.xz / 2.5).xy * (w.g + w.b) * .6 + texture2D(grassN, vSpot.xz / 2.51).xy * max(green - w.a, 0.) - .5 * (w.r + .6 * (w.g + w.b) + max(green - w.a, 0.))) * 1.1 * (1. - .85 * white);
-      vec3 normal = normalize((viewMatrix * vec4(normalize(vec3(-tilt.x + bump.x, 1., -tilt.y - bump.y)), 0.)).xyz), nonPerturbedNormal = normal; float faceDirection = 1.;`)
-      .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor = mix(1., .5, lying.b);');
-  };
-  const { vertices, triangles } = meta.ground, spots = new Float32Array(vertices * 3), cellOf = new Uint32Array(vertices), index = new Uint32Array(triangles * 3);
-  for (let k = 0, i = 0, j = 0; k < vertices; k++) {
-    i = (i + groundFile[k] + 256 * groundFile[vertices + k]) & 65535; j = (j + groundFile[2 * vertices + k] + 256 * groundFile[3 * vertices + k]) & 65535;
-    cellOf[k] = Math.min(i, n - 1) * n + Math.min(j, n - 1); spots[k * 3] = x0 + j * cell - mid[0]; spots[k * 3 + 1] = H[cellOf[k]] * step; spots[k * 3 + 2] = z0 + i * cell - mid[1];
-  }
-  for (let k = 0, fresh = 0, o = 4 * vertices, c = triangles * 3; k < c; k++) { const below = groundFile[o + k] + 256 * groundFile[o + c + k] + 65536 * groundFile[o + 2 * c + k]; index[k] = fresh - below; if (!below) fresh++; }
-  const land = new THREE.BufferGeometry(); land.setAttribute('position', new THREE.BufferAttribute(spots, 3)); land.setAttribute('normal', new THREE.BufferAttribute(new Int8Array(vertices * 3).map((_, k) => k % 3 === 1 ? 127 : 0), 3, true)); land.setIndex(new THREE.BufferAttribute(index, 1));
-  groundMaterial.side = THREE.DoubleSide; const groundMesh = new THREE.Mesh(land, groundMaterial); groundMesh.receiveShadow = groundMesh.castShadow = true; scene.add(groundMesh);
-  let sides, far; const rim = []; { // rim: number and cell of every upper corner of the sides
-     // The cut sides of the block, and plain country beyond it where we have no data
-    const p = [], side = (a, b, f) => { for (let k = 0; k < n - 8; k += 8) { const u = f(k), v = f(k + 8), y1 = H[u[0] * n + u[1]] * step, y2 = H[v[0] * n + v[1]] * step, q = ([i, j], y) => [x0 + j * cell - mid[0], y, z0 + i * cell - mid[1]], at = p.length / 3; for (const [c, [i, j]] of [[0, u], [2, v], [3, v]]) rim.push([at + c, i * n + j]); p.push(...q(u, y1), ...q(u, -3), ...q(v, y2), ...q(v, y2), ...q(u, -3), ...q(v, -3)); } };
-    side(0, 0, k => [0, k]); side(0, 0, k => [n - 1, k]); side(0, 0, k => [k, 0]); side(0, 0, k => [k, n - 1]);
-    const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(p, 3)); g.computeVertexNormals();
-    scene.add(sides = new THREE.Mesh(g, new THREE.MeshStandardMaterial({ color: '#6b6257', roughness: 1, side: THREE.DoubleSide })));
-    far = new THREE.Mesh(new THREE.CircleGeometry(5500, 48).rotateX(-Math.PI / 2).translate(0, -3, 0), new THREE.MeshStandardMaterial({ color: '#a3aa9c', roughness: 1 })); scene.add(far);
-  }
-
-  // Buildings
-  const solid = (() => {
-    const c = meta.solid.triangles * 3, raw = new Uint16Array(solidFile.buffer, 0, c * 3), kind = solidFile.subarray(c * 6), p = new Float32Array(c * 3), [lx, ly, lz] = meta.solid.low;
-    for (let k = 0; k < c; k++) { p[k * 3] = raw[k * 3] * meta.solid.size + lx - mid[0]; p[k * 3 + 1] = raw[k * 3 + 1] * meta.solid.size + ly - lowest; p[k * 3 + 2] = raw[k * 3 + 2] * meta.solid.size + lz - mid[1]; }
-    const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(p, 3)); g.setAttribute('color', new THREE.BufferAttribute(new Float32Array(c * 3), 3)); g.computeVertexNormals();
-    const mesh = new THREE.Mesh(g, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: .92, side: THREE.DoubleSide })); mesh.castShadow = mesh.receiveShadow = true; scene.add(mesh);
-    const colour = (by, white) => { const q = g.attributes.color; for (let k = 0; k < c; k++) { const v = kind[k / 3 | 0], t = white && v & 4 ? white : by[v & 3]; q.setXYZ(k, t.r, t.g, t.b); } q.needsUpdate = true; };
-    return { mesh, colour };
-  })();
-  const colour = c => new THREE.Color(c), plain = [colour('#77736e'), colour('#77736e'), colour('#ddd5c8')], roofSnow = new THREE.Color(.80, .83, .87);
-  solid.colour(plain);
-
-  // Trees: our height, crown and trunk; the shape is made up
-  const trees = (() => {
-    const leaf = document.createElement('canvas'); leaf.width = leaf.height = 256; const d = leaf.getContext('2d'), r0 = random(7);
-    for (let k = 0; k < 330; k++) { const a = r0() * 6.283, r = 116 * Math.sqrt(r0()), s = 6 + 6 * r0(), v = 175 + 80 * r0(); d.save(); d.translate(128 + r * Math.cos(a), 128 + r * Math.sin(a)); d.rotate(r0() * 6.283); d.fillStyle = `rgb(${v},${v},${v})`; d.beginPath(); d.ellipse(0, 0, s, s * .48, 0, 0, 6.283); d.fill(); d.restore(); }
-    const map = new THREE.CanvasTexture(leaf); map.colorSpace = THREE.SRGBColorSpace; map.anisotropy = 4;
-    const sheet = new THREE.MeshStandardMaterial({ map, alphaTest: .45, side: THREE.DoubleSide, roughness: .85 });
-    // Leaves catch light as one round crown, not as flat cards
-    sheet.onBeforeCompile = s => { s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nattribute vec3 round;').replace('#include <defaultnormal_vertex>', 'vec3 transformedNormal = normalMatrix * round;'); s.fragmentShader = s.fragmentShader.replace('#include <normal_fragment_begin>', 'vec3 normal = normalize(vNormal), nonPerturbedNormal = normal; float faceDirection = 1.;'); };
-    const twig = document.createElement('canvas'); twig.width = twig.height = 256; const e = twig.getContext('2d'), r1 = random(9); e.strokeStyle = '#fff'; e.lineCap = 'round';
-    const grow = (x, y, a, long, thick) => { const u = x + Math.cos(a) * long, v = y + Math.sin(a) * long; e.lineWidth = thick; e.beginPath(); e.moveTo(x, y); e.lineTo(u, v); e.stroke(); if (long > 11) for (const d of [-.42, .42]) grow(u, v, a + d + (r1() - .5) * .6, long * (.68 + .18 * r1()), Math.max(2, thick * .7)); };
-    for (let k = 0; k < 3; k++) grow(128, 128, k * 2.09 + r1(), 46, 5);
-    const twigMap = new THREE.CanvasTexture(twig); twigMap.anisotropy = 4; const bare = new THREE.MeshStandardMaterial({ map: twigMap, alphaTest: .3, side: THREE.DoubleSide, roughness: 1, color: '#6a5a4c' });
-    const cards = [], round = [], owner = [], wood = [], o = new THREE.Object3D(), y = new THREE.Vector3(0, 1, 0);
-    const limb = (a, b, r1, r2) => { const v = b.clone().sub(a), g = new THREE.CylinderGeometry(r2, r1, v.length(), 7, 1, true).translate(0, v.length() / 2, 0).applyQuaternion(new THREE.Quaternion().setFromUnitVectors(y, v.clone().normalize())).translate(a.x, a.y, a.z).toNonIndexed(); wood.push(g); };
-    meta.trees.forEach((t, k) => {
-      const r = random(k + 11), foot = put(t.x, up(t.x, t.z), t.z), low = t.height * (t.conifer ? .12 : .28), tall = t.height - low, wide = t.crown_m / 2, size = Math.min(.95, Math.max(.35, wide * .42)), trunk = t.trunk_m / 2;
-      const top = foot.clone().add(new THREE.Vector3(0, low + tall * (t.conifer ? .95 : .55), 0)); limb(foot.clone().setY(foot.y - .2), top, trunk, trunk * .35);
-      const count = Math.round(Math.min(phone ? 320 : 800, Math.max(90, 12 * (wide * wide + wide * tall) / (size * size))));
-      for (let c = 0; c < count; c++) {
-        const a = r() * 6.283, v = r() * 2 - 1, s = Math.cbrt(.25 + .75 * r()); let dx, dy, dz;
-        if (t.conifer) { const f = 1 - Math.sqrt(r()); dy = f; const q = (1 - f) * Math.sqrt(.3 + .7 * r()); dx = q * Math.cos(a); dz = q * Math.sin(a); } else { const q = Math.sqrt(1 - v * v) * s; dx = q * Math.cos(a); dz = q * Math.sin(a); dy = (v * s + 1) / 2; }
-        const reach = Math.max(wide - size * .5, .05), high = Math.max(tall - size, .1); // whole cards stay inside the recorded size
-        o.position.set(foot.x + dx * reach, foot.y + low + size / 2 + dy * high, foot.z + dz * reach); o.rotation.set(r() * 6.283, r() * 6.283, r() * 6.283); o.scale.setScalar(size * (.75 + .25 * r())); o.updateMatrix();
-        cards.push(o.matrix.clone()); const q = new THREE.Vector3(dx, (t.conifer ? .35 : (dy * 2 - 1)) + .25, dz).normalize(); round.push([q.x, q.y, q.z]); owner.push(k);
-      }
-      if (!t.conifer) for (let c = 0; c < 7; c++) { const a = c * 2.4 + r(), from = foot.clone().lerp(top, .5 + .06 * c); limb(from, new THREE.Vector3(foot.x + Math.cos(a) * wide * .62, foot.y + low + tall * (.35 + .5 * r()), foot.z + Math.sin(a) * wide * .62), trunk * .4, trunk * .1); }
-    });
-    const crown = (which, material, thin = 1) => { // the leaf cards of some trees as one thing to draw
-      const mine = owner.map((k, i) => i).filter(i => i % thin === 0 && which(meta.trees[owner[i]])), g = new THREE.PlaneGeometry(1, 1); g.setAttribute('round', new THREE.InstancedBufferAttribute(new Float32Array(mine.flatMap(i => round[i])), 3));
-      const mesh = new THREE.InstancedMesh(g, material, mine.length); mine.forEach((i, c) => mesh.setMatrixAt(c, cards[i])); mesh.castShadow = mesh.receiveShadow = true; mesh.frustumCulled = false; scene.add(mesh); return { mesh, mine };
-    };
-    const green = crown(t => t.evergreen, sheet), leaves = crown(t => !t.evergreen, sheet), twigs = crown(t => !t.evergreen, bare, 2); // in winter most trees are bare
-    const parts = { position: [], normal: [] }; for (const w of wood) for (const k in parts) parts[k].push(w.attributes[k].array);
-    const stems = new THREE.BufferGeometry(); for (const k in parts) { const all = new Float32Array(parts[k].reduce((s, a) => s + a.length, 0)); let f = 0; for (const a of parts[k]) { all.set(a, f); f += a.length; } stems.setAttribute(k, new THREE.BufferAttribute(all, 3)); }
-    const trunks = new THREE.Mesh(stems, new THREE.MeshStandardMaterial({ color: '#5b4a3c', roughness: 1 })); trunks.castShadow = trunks.receiveShadow = true; scene.add(trunks);
-    const paintTrees = by => { const c = new THREE.Color(); for (const { mesh, mine } of [green, leaves, twigs]) { mine.forEach((i, k) => { c.set('#ffffff'); if (mesh !== twigs.mesh || by !== natural) by(c, meta.trees[owner[i]], i); mesh.setColorAt(k, c); }); mesh.instanceColor.needsUpdate = true; } };
-    const cold = new THREE.Color(.80, .83, .87), natural = (c, t, i) => { const v = (i * 7919 % 97) / 97; t.evergreen ? c.setRGB(.045 + .02 * v, .10 + .035 * v, .04) : c.setRGB(.12 + .07 * v, .22 + .07 * v, .05 + .02 * v); if (snowy() && t.evergreen) c.lerp(cold, .8 * Math.max(0, Math.min(1, (round[i][1] - (t.conifer ? .55 : .3)) * 2.2))); }; // snow on what faces up
-    const dress = () => { leaves.mesh.visible = !snowy(); twigs.mesh.visible = snowy(); };
-    dress(); return { crowns: [green.mesh, leaves.mesh, twigs.mesh], trunks, paint: paintTrees, natural, dress };
-  })();
-
+  // What every part of the page may use. docs/PAGE.md says what each is.
   const over = (x, z) => up(x, z) + snowAt(at(x, z)); // what is drawn: the ground, or the snow on it
+  const world = { THREE, scene, camera, renderer, haze, state, meta, version, phone, redraw, colour, random, put, at, up, over, inside, snowy, snowAt, lies, open, zone, packed, n, half, cell, step, lowest, mid, block, H, S, Q, x0, z0 };
+  world.detail = async name => unpack(await unzip(`data/${name}.gz?v=${version}`), version); // a detail file, loaded when asked for
+  world.sun = { direction: new THREE.Vector3(...meta.sun.summer), dark: 0 }; world.wet = 0; // set by sky.js: dark goes from 0 by day to 1 at night, wet from 0 to 1
+  world.clock = { seconds: 0 }; // world seconds since the page opened: the one time base
+  const light = sky(world), air = light.dress;
+
+  const land = ground(world, groundFile), { four, each, uniforms, paint, paintMap } = land;
+
+  const solid = buildings(world, solidFile);
+
+  const trees = plants(world), more = [objects(world), greenery(world)], parts = [light, land, solid, trees, ...more];
+
   // A flat band that lies on the ground along a line
   const extra = new THREE.Group(); scene.add(extra);
   function band(line, width, tint, { lift = .05, dashed = false } = {}) {
@@ -260,12 +147,12 @@ async function start() {
   }
   const rules = 'Going across a slope takes less grip than going up it, so it may cross a slope, or zigzag up one, that it cannot climb straight. Ice counts only under the wheels that are on it.';
   const count = (list, f) => list.filter(f).length;
-  const network = () => meta.network.findIndex(q => q.climb_m === state.climb && q.corners === state.corners);
+  const network = () => meta.network.findIndex(q => q.climb_m === state.robot.climb && q.corners === state.robot.crossing);
   const overlays = {
     none() { ui.dots([]); },
     source() {
       cover(k => S[k] === BUILDING ? null : Q[k] === MEASURED ? COLOURS.measured : Q[k] === MODELLED ? COLOURS.modelled : COLOURS.estimated);
-      solid.colour([colour(COLOURS.measured), colour(COLOURS.estimated), plain[2]]);
+      solid.tint([colour(COLOURS.measured), colour(COLOURS.estimated), solid.plain[2]]);
       const seen = t => t.height_from === 'LiDAR' && t.crown_from === 'LiDAR'; trees.paint((c, t) => c.set(seen(t) ? COLOURS.measured : COLOURS.estimated));
       for (const c of meta.curbs) extra.add(band(c.line, .3, COLOURS[c.source], { dashed: c.placed !== 'LiDAR' }));
       ui.dots([[COLOURS.measured, 'measured'], [COLOURS.modelled, 'modelled beside a curb'], [COLOURS.estimated, 'estimated']], `Trees are blue only if height and crown are both measured: ${count(meta.trees, seen)} of ${meta.trees.length}. A dashed curb line was not found by laser. Walls have no colour: their place is the city's, their look is ours.`);
@@ -275,9 +162,9 @@ async function start() {
       const { area, share, inside, walk, crossings } = reached(), on = new Uint8Array(n * n); walk.forEach((c, q) => { on[c] = inside(q) ? 1 : 2; });
       cover(c => on[c] === 1 ? COLOURS.reach : on[c] ? COLOURS.cut : null);
       for (const c of crossings) extra.add(band(c.ends, .67, COLOURS.reach, { lift: .06, dashed: true }));
-      const where = state.corners === 'any' ? 'Crossing where the city has no ramp is not allowed by our rules. ' : 'It crosses only at corners where the city has a ramp. ';
-      if (snowy()) return ui.dots([[COLOURS.reach, 'it gets there and back'], [COLOURS.cut, 'it does not']], `${area.toFixed(0)} of ${winter.reach.total.toFixed(0)} m2 (${percent(share)}) in one piece for a 0.67 m wide robot that climbs ${state.climb * 100} cm curbs, with this snow, salt and ice; ${cases_m2['as recorded'].toFixed(0)} in summer. ${crossings.length} crossings (dashed). ${where}${rules} Click a red part to see why.`);
-      ui.dots([[COLOURS.reach, 'largest connected part'], [COLOURS.cut, 'cut off from it']], `${least === most ? most : `Between ${least} and ${most}`} of ${all.toFixed(0)} m2 connected for a 0.67 m wide robot that climbs ${state.climb * 100} cm, ${least === most ? 'whatever we assume about curb heights' : 'depending on the real curb heights'}: ${Object.entries(cases_m2).map(([k, v]) => `${v.toFixed(0)} ${k === 'as recorded' ? 'as recorded (drawn here)' : k === 'measured curbs only' ? 'with measured curbs only' : `if curbs are ${k}`}`).join(', ')}. ${parts.length} parts, ${crossings.length} crossings to the largest (dashed). ${where}Every ramp counts, steep ones too. Click a red part to see why it is cut off.`);
+      const where = state.robot.crossing === 'any' ? 'Crossing where the city has no ramp is not allowed by our rules. ' : 'It crosses only at corners where the city has a ramp. ';
+      if (snowy()) return ui.dots([[COLOURS.reach, 'it gets there and back'], [COLOURS.cut, 'it does not']], `${area.toFixed(0)} of ${winter.reach.total.toFixed(0)} m2 (${percent(share)}) in one piece for a 0.67 m wide robot that climbs ${state.robot.climb * 100} cm curbs, with this snow, salt and ice; ${cases_m2['as recorded'].toFixed(0)} in summer. ${crossings.length} crossings (dashed). ${where}${rules} Click a red part to see why.`);
+      ui.dots([[COLOURS.reach, 'largest connected part'], [COLOURS.cut, 'cut off from it']], `${least === most ? most : `Between ${least} and ${most}`} of ${all.toFixed(0)} m2 connected for a 0.67 m wide robot that climbs ${state.robot.climb * 100} cm, ${least === most ? 'whatever we assume about curb heights' : 'depending on the real curb heights'}: ${Object.entries(cases_m2).map(([k, v]) => `${v.toFixed(0)} ${k === 'as recorded' ? 'as recorded (drawn here)' : k === 'measured curbs only' ? 'with measured curbs only' : `if curbs are ${k}`}`).join(', ')}. ${parts.length} parts, ${crossings.length} crossings to the largest (dashed). ${where}Every ramp counts, steep ones too. Click a red part to see why it is cut off.`);
     },
     curbs() {
       for (const c of meta.curbs) extra.add(band(c.line, .8, new THREE.Color().setRGB(...blend(VIRIDIS, c.height_m / .2), THREE.SRGBColorSpace), { lift: .08, dashed: c.source !== 'measured' }));
@@ -290,18 +177,18 @@ async function start() {
     ui.dots([[COLOURS.reach, 'sidewalk it has the grip to climb'], [COLOURS.cut, 'too steep for the grip there'], ...(snowy() ? [[COLOURS.ice, 'ice']] : [])], `${percent(within())} of the sidewalk is no steeper than the robot can climb on what lies there. By grip alone: motors, balance and run-up are not looked at. ${snowy() ? 'The robot cannot see the ice, so other views do not show it. Where it lies is a guess.' : ''}`);
   };
   let soon = 0; function later() { clearTimeout(soon); soon = setTimeout(() => { if (state.overlay === 'network') show(); tellReach(); redraw(); }, 150); }
-  function show() { uniforms.painted.value = 0; clear(extra); solid.colour(plain, snowy() ? roofSnow : null); trees.paint(trees.natural); overlays[state.overlay](); }
+  function show() { uniforms.painted.value = 0; clear(extra); solid.dress(); trees.paint(trees.natural); overlays[state.overlay](); }
 
   // Points and clicks
   const pins = new THREE.Group(); scene.add(pins); let first = null;
   function pin(p, q) { const s = new THREE.Mesh(new THREE.SphereGeometry(.14, 16, 12), new THREE.MeshBasicMaterial({ color: '#ff2d6f', toneMapped: false })); s.position.copy(put(p[0], over(...p) + .1, p[1])); pins.add(s); if (q && Math.hypot(p[0] - q[0], p[1] - q[1])) pins.add(band([p, q], .1, '#ff2d6f', { lift: .1 })); }
   const ray = new THREE.Raycaster();
   const patches = []; // the ground in 750 pieces, neighbours together, so that a click does not try every triangle
-  for (let k = 0; k < index.length; k += 3072) {
-    const g = new THREE.BufferGeometry(), box = new THREE.Box3(), v = new THREE.Vector3(), end = Math.min(index.length, k + 3072); g.setAttribute('position', land.attributes.position); g.setIndex(land.index); g.setDrawRange(k, end - k);
-    for (let c = k; c < end; c++) box.expandByPoint(v.fromBufferAttribute(land.attributes.position, index[c])); g.boundingSphere = box.expandByScalar(.2).getBoundingSphere(new THREE.Sphere()); /* room for snow */ patches.push(new THREE.Mesh(g, groundMaterial));
+  for (let k = 0; k < land.index.length; k += 3072) {
+    const g = new THREE.BufferGeometry(), box = new THREE.Box3(), v = new THREE.Vector3(), end = Math.min(land.index.length, k + 3072); g.setAttribute('position', land.shape.attributes.position); g.setIndex(land.shape.index); g.setDrawRange(k, end - k);
+    for (let c = k; c < end; c++) box.expandByPoint(v.fromBufferAttribute(land.shape.attributes.position, land.index[c])); g.boundingSphere = box.expandByScalar(.2).getBoundingSphere(new THREE.Sphere()); /* room for snow */ patches.push(new THREE.Mesh(g, land.material));
   }
-  const kindOf = new Map([[solid.mesh, 'building'], [sides, 'side'], [far, 'beyond'], ...trees.crowns.map(q => [q, 'tree']), [trees.trunks, 'tree'], ...patches.map(p => [p, 'ground'])]);
+  const kindOf = new Map([[solid.mesh, 'building'], [land.sides, 'side'], [land.far, 'beyond'], ...trees.crowns.map(q => [q, 'tree']), [trees.trunks, 'tree'], ...patches.map(p => [p, 'ground'])]);
   function under(px, py, leaves = false) { // the first thing drawn under a pixel
     const b = ui.canvas.getBoundingClientRect(); camera.updateMatrixWorld(); ray.setFromCamera(new THREE.Vector2((px - b.left) / b.width * 2 - 1, 1 - (py - b.top) / b.height * 2), camera);
     const s = ray.intersectObjects([...kindOf.keys()].filter(o => o.visible && (leaves || kindOf.get(o) !== 'tree')), false)[0]; return s ? { what: kindOf.get(s.object), x: s.point.x, y: s.point.y, z: s.point.z } : null;
@@ -353,32 +240,31 @@ async function start() {
   }
   let down = null; const fingers = new Set();
   ui.canvas.addEventListener('pointerdown', e => { fingers.add(e.pointerId); down = fingers.size === 1 ? { x: e.clientX, y: e.clientY, moved: 0, lx: e.clientX, ly: e.clientY } : null; });
-  addEventListener('pointermove', e => { if (!down) return; down.moved = Math.max(down.moved, Math.hypot(e.clientX - down.x, e.clientY - down.y)); if (state.view === 'walk' && down.moved > 5) { person.turn += (e.clientX - down.lx) * .004; person.tilt = Math.max(-1.3, Math.min(1.3, person.tilt + (e.clientY - down.ly) * .004)); stand(); } down.lx = e.clientX; down.ly = e.clientY; });
+  addEventListener('pointermove', e => { if (!down) return; down.moved = Math.max(down.moved, Math.hypot(e.clientX - down.x, e.clientY - down.y)); if (state.camera === 'walk' && down.moved > 5) { person.turn += (e.clientX - down.lx) * .004; person.tilt = Math.max(-1.3, Math.min(1.3, person.tilt + (e.clientY - down.ly) * .004)); stand(); } down.lx = e.clientX; down.ly = e.clientY; });
   addEventListener('pointerup', e => { fingers.delete(e.pointerId); if (down && down.moved < 6 && e.target === ui.canvas) pick(e.clientX, e.clientY); down = null; }); addEventListener('pointercancel', e => { fingers.delete(e.pointerId); down = null; });
   const moves = { KeyW: [1, 0], ArrowUp: [1, 0], KeyS: [-1, 0], ArrowDown: [-1, 0], KeyA: [0, -1], ArrowLeft: [0, -1], KeyD: [0, 1], ArrowRight: [0, 1] };
-  addEventListener('keydown', e => { if (moves[e.code] && state.view === 'walk' && !(e.target.tagName === 'INPUT' && e.code.startsWith('Arrow'))) { keys.add(e.code); e.preventDefault(); } }); addEventListener('keyup', e => keys.delete(e.code)); addEventListener('blur', () => { keys.clear(); held.clear(); });
+  addEventListener('keydown', e => { if (moves[e.code] && state.camera === 'walk' && !(e.target.tagName === 'INPUT' && e.code.startsWith('Arrow'))) { keys.add(e.code); e.preventDefault(); } }); addEventListener('keyup', e => keys.delete(e.code)); addEventListener('blur', () => { keys.clear(); held.clear(); });
   const pad = make('div', { id: 'pad' }); for (const [text, name, code] of [['\u2191', 'Walk ahead', 'KeyW'], ['\u2193', 'Walk back', 'KeyS']]) { const b = make('button', { textContent: text }); b.setAttribute('aria-label', name); b.onpointerdown = () => held.add(code); b.onpointerup = b.onpointerleave = b.onpointercancel = () => held.delete(code); pad.append(b); }
   ui.main.append(pad);
 
   const hints = { none: 'Click two points on the ground to measure between them.', source: 'Blue was measured, purple is modelled from a curb height, orange was estimated. Click two points to measure.', network: 'Click a red part to see why a robot cannot get there.', curbs: 'Click a curb line for its height.', grip: 'Click the road or the sidewalk for its slope and grip.' };
   let fromOrbit = null, controls;
   function weather() { // snow as the settings say, on everything that is drawn
-    salt(); const y = land.attributes.position, edge = sides.geometry.attributes.position;
-    for (let k = 0; k < vertices; k++) spots[k * 3 + 1] = H[cellOf[k]] * step + snowAt(cellOf[k]); y.needsUpdate = true; for (const [c, k] of rim) edge.setY(c, H[k] * step + snowAt(k)); edge.needsUpdate = true;
-    each((o, k) => { let d = 0, p = 0, w = 0; if (snowy()) for (const c of four(k)) if (open[zone[c]]) w++; else { d += snowAt(c); if (packed[zone[c]]) p++; } snow[o * 4] = Math.round(d / 4 / (2 * winter.deepest) * 255); snow[o * 4 + 1] = p * 63.75; snow[o * 4 + 2] = w * 63.75; }); snowMap.needsUpdate = true;
-    far.material.color.set(snowy() ? '#dde2e6' : '#a3aa9c'); trees.dress(); first = null; clear(pins); air(); if (state.overlay !== 'network') show(); tell(); later(); for (const c of controls) c.hidden = !snowy();
+    salt(); land.dress(); trees.dress(); for (const p of more) p.dress(); first = null; clear(pins); air(); if (state.overlay !== 'network') show(); tell(); later(); for (const c of controls) c.hidden = !snowy();
   }
   change = key => {
-    if (key === 'view') {
-      const walk = state.view === 'walk'; document.body.classList.toggle('walk', walk); orbit.enabled = !walk;
+    if (key === 'camera') {
+      const walk = state.camera === 'walk'; document.body.classList.toggle('walk', walk); orbit.enabled = !walk;
       if (walk) { fromOrbit = [camera.position.clone(), orbit.target.clone()]; camera.fov = 65; stand(); } else { camera.fov = 50; if (fromOrbit) { camera.position.copy(fromOrbit[0]); orbit.target.copy(fromOrbit[1]); } else home(); orbit.update(); }
       camera.updateProjectionMatrix(); ui.set('measure', walk ? 'off' : 'on');
     }
-    if (key === 'overlay' || key === 'measure') { first = null; clear(pins); ui.say.textContent = state.measure === 'on' || ['curbs', 'network', 'grip'].includes(state.overlay) ? hints[state.overlay] : state.view === 'walk' ? 'Walk with W A S D or the arrow keys, and drag to look around. Turn measuring on to click two points.' : 'Measuring is off.'; }
-    if (key === 'snow') return ui.set('salted', winter.salted[caseOf()]);
-    if (key === 'season' || (['salted', 'roads', 'depth', 'seed'].includes(key) && snowy())) weather();
-    if (key === 'sky') air();
-    if (key === 'overlay' || (['climb', 'corners'].includes(key) && state.overlay === 'network')) show(); if (['climb', 'corners'].includes(key)) later();
+    if (key === 'overlay' || key === 'measure') { first = null; clear(pins); ui.say.textContent = state.measure === 'on' || ['curbs', 'network', 'grip'].includes(state.overlay) ? hints[state.overlay] : state.camera === 'walk' ? 'Walk with W A S D or the arrow keys, and drag to look around. Turn measuring on to click two points.' : 'Measuring is off.'; }
+    if (['hour', 'date', 'clockSpeed'].includes(key)) tick();
+    if (['buildings', 'detail', 'quality'].includes(key)) { for (const p of parts) if (p !== land) p.dress(); show(); }
+    if (key === 'winterCase') return ui.set('saltedSidewalks', winter.salted[caseOf()]);
+    if (key === 'season' || (['saltedSidewalks', 'saltedRoads', 'snowDepth', 'seed'].includes(key) && snowy())) weather();
+    if (key === 'weather') { air(); for (const p of more) p.dress(); }
+    if (key === 'overlay' || (['robot.climb', 'robot.crossing'].includes(key) && state.overlay === 'network')) show(); if (['robot.climb', 'robot.crossing'].includes(key)) later();
     redraw();
   };
   { // stand on the sidewalk of the largest part, near the corner of Warren and Ward, looking up the hill
@@ -387,14 +273,14 @@ async function start() {
   }
 
   // The panel
-  ui.choose('view', 'View', [['orbit', 'From above'], ['walk', 'Walk, 1.6 m']]);
+  ui.choose('camera', 'View', [['orbit', 'From above'], ['walk', 'Walk, 1.6 m']]);
   ui.choose('measure', 'Measure with two clicks', [['on', 'On'], ['off', 'Off']]);
   ui.choose('overlay', 'Show', [['none', 'Plain'], ['source', 'Measured?'], ['network', 'Robot network'], ['curbs', 'Curbs'], ['grip', 'Grip']]);
-  ui.choose('climb', 'Curb the robot climbs', [[.08, '8 cm'], [.1, '10 cm']]);
-  ui.choose('corners', 'Where it crosses streets', [['mapped', 'Corners with a ramp'], ['any', 'Any corner']]);
+  ui.choose('robot.climb', 'Curb the robot climbs', [[.08, '8 cm'], [.1, '10 cm']]);
+  ui.choose('robot.crossing', 'Where it crosses streets', [['mapped', 'Corners with a ramp'], ['any', 'Any corner']]);
   ui.choose('season', 'Season', [['summer', 'Summer'], ['winter', 'Winter']]);
-  controls = [ui.choose('snow', 'Winter case', [['low', 'Low grip'], ['normal', 'Normal'], ['high', 'High grip']]), ui.slide('salted', 'Sidewalks salted', { show: v => `${percent(v)}, ${Math.floor(v * luck().order.length + .5)} of ${luck().order.length} fronts` }), ui.slide('roads', 'Roads salted', { show: v => { const { streets, real } = streetsFor(v); return `${percent(real)}, ${streets.length} of ${winter.streets.length} streets`; } }), ui.slide('depth', 'Snow depth', { max: winter.deepest, step: .005, show: v => `${(v * 100).toFixed(1)} cm` }), ui.slide('seed', 'Luck: who salts first, where ice lies', { max: winter.draws.length - 1, step: 1, show: v => `draw ${v}${v === winter.seed ? ', a usual one' : ''}` })];
-  ui.choose('sky', 'Sky', [['sun', 'Sun'], ['cloud', 'Overcast']]);
+  controls = [ui.choose('winterCase', 'Winter case', [['low', 'Low grip'], ['normal', 'Normal'], ['high', 'High grip']]), ui.slide('saltedSidewalks', 'Sidewalks salted', { show: v => `${percent(v)}, ${Math.floor(v * luck().order.length + .5)} of ${luck().order.length} fronts` }), ui.slide('saltedRoads', 'Roads salted', { show: v => { const { streets, real } = streetsFor(v); return `${percent(real)}, ${streets.length} of ${winter.streets.length} streets`; } }), ui.slide('snowDepth', 'Snow depth', { max: winter.deepest, step: .005, show: v => `${(v * 100).toFixed(1)} cm` }), ui.slide('seed', 'Luck: who salts first, where ice lies', { max: winter.draws.length - 1, step: 1, show: v => `draw ${v}${v === winter.seed ? ', a usual one' : ''}` })];
+  ui.choose('weather', 'Sky', [['clear', 'Clear'], ['overcast', 'Overcast']]);
   ui.choose('people', 'People', [['off', 'Off'], ['low', 'Low'], ['normal', 'Normal'], ['busy', 'Busy']], { coming: true });
   ui.choose('cars', 'Cars', [['off', 'Off'], ['normal', 'Normal']], { coming: true });
   // What the robot can climb
@@ -407,7 +293,7 @@ async function start() {
   const spread = ([low, middle, high]) => `${percent(middle)} (${(low * 100).toFixed(0)} to ${percent(high)})`, piece = make('p', { id: 'piece' });
   function tellReach() { piece.textContent = `Now in one piece: ${percent(reached().share)} of the sidewalk, ${reached().area.toFixed(0)} m2, there and back.`; }
   function tell() { // follows the settings
-    const surfaces = snowy() ? [WET, FRESH, PACKED, ICE, HIDDEN] : [DRY], whole = winter.winter.map(w => ({ ...w, at: w.cases[state.snow] }));
+    const surfaces = snowy() ? [WET, FRESH, PACKED, ICE, HIDDEN] : [DRY], whole = winter.winter.map(w => ({ ...w, at: w.cases[state.winterCase] }));
     climbing.replaceChildren(make('table', {}, entry(['On', 'Grip', 'Drag', 'Climbs', 'Sidewalk within'], 'th'), ...surfaces.map(k => [winter.names[k], limit(k)]).map(([name, q]) => entry([name, q.grip, q.drag, climbs(q.climb), percent(q.share)]))),
       make('p', { textContent: snowy() ? `With ${fronts} of ${luck().order.length} fronts salted, ${percent(saltedArea)} of the sidewalk area, ${percent(within())} of the sidewalk is no steeper than the robot can climb on what lies there. ${dragging()}` : `In summer grip is no limit here: ${percent(within())} of the sidewalk is within it. In winter it is.` }), piece,
       ...(snowy() ? [make('table', { id: 'depths' }, entry([`This case, ${percent(winter.salted[caseOf()])} of fronts salted: the middle of ${winter.draws.length} draws, and 9 in 10 of them`, ...whole.map(w => `${w.depth * 100} cm`)], 'th'), entry(['Climbs in fresh snow', ...whole.map(w => climbs(w.at.surfaces['fresh snow'].climb))]), entry(['Sidewalk salted, by area', ...whole.map(w => spread(w.at.spread.salted))]), entry(['Sidewalk within', ...whole.map(w => spread(w.at.spread.within))]), entry([`In one piece (summer ${percent(winter.summer.connected)})`, ...whole.map(w => spread(w.at.spread.connected))]), entry([`Draw ${winter.seed}: in one piece`, ...whole.map(w => percent(w.at.connected))]), entry([`The same with a run-up over spots up to ${winter.reach.short} m`, ...whole.map(w => percent(w.at.run_up))]), entry(['The same without ice', ...whole.map(w => percent(w.at.no_ice))]))] : []),
@@ -422,10 +308,12 @@ async function start() {
 
   function fit() { const w = ui.main.clientWidth, h = ui.main.clientHeight; renderer.setPixelRatio(Math.min(devicePixelRatio, w <= 700 ? 1.5 : 2)); renderer.setSize(w, h, false); camera.aspect = w / h; camera.updateProjectionMatrix(); redraw(); }
   addEventListener('resize', fit); fit(); home(); weather();
+  function tick() { for (const p of parts) p.tick?.(); redraw(); } // the hour moved: cheap changes only
   let last = performance.now(), busy = false;
   renderer.setAnimationLoop(now => {
     if (busy) return; const dt = Math.min(.1, (now - last) / 1000); last = now;
-    if (state.view === 'orbit') orbit.update(); else { let a = 0, s = 0; for (const k of [...keys, ...held]) { a += moves[k][0]; s += moves[k][1]; } if (a || s) go(Math.sign(a), Math.sign(s), dt); }
+    if (state.camera === 'orbit') orbit.update(); else { let a = 0, s = 0; for (const k of [...keys, ...held]) { a += moves[k][0]; s += moves[k][1]; } if (a || s) go(Math.sign(a), Math.sign(s), dt); }
+    if (state.clockSpeed) { const s = dt * state.clockSpeed; world.clock.seconds += s; advance(state, s); tick(); }
     if (dirty > 0) { dirty--; renderer.render(scene, camera); } // a still picture costs nothing
   });
   ui.say.textContent = hints.none;
@@ -436,7 +324,7 @@ async function start() {
     pixel(p) { const v = put(p[0], up(...p), p[1]).project(camera), b = ui.canvas.getBoundingClientRect(); return [b.left + (v.x + 1) / 2 * b.width, b.top + (1 - v.y) / 2 * b.height]; },
     curbs: () => meta.curbs.map(c => c.line).filter(l => l.length > 1).map(l => { const i = (l.length - 1) >> 1, a = l[i], b = l[i + 1]; return [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2]; }),
     // For the page test: what is drawn, read from the shapes and the picture themselves.
-    drawn: under,
+    drawn: under, world, tick,
     fold: on => { ui.aside.style.visibility = on ? 'hidden' : ''; },
     picked: (px, py) => hit(px, py),
     colours(points) { renderer.render(scene, camera); const gl = renderer.getContext(), r = renderer.getPixelRatio(), q = new Uint8Array(100); return points.map(([x, y]) => { gl.readPixels(Math.round(x * r) - 2, Math.round((ui.canvas.clientHeight - y) * r) - 2, 5, 5, gl.RGBA, gl.UNSIGNED_BYTE, q); return [0, 1, 2].map(k => { let s = 0; for (let i = k; i < 100; i += 4) s += q[i]; return s / 25; }); }); },
@@ -446,8 +334,8 @@ async function start() {
     // Draws every frame while the camera turns, and waits for the graphics card, so this is work done, not frames asked for.
     async fps(seconds) {
       busy = true; const gl = renderer.getContext(), dot = new Uint8Array(4), times = [], spin = new THREE.Vector3(0, 1, 0), from = camera.position.clone(), turned = person.turn, end = performance.now() + seconds * 1000;
-      for (let t = performance.now(); t < end;) { if (state.view === 'orbit') { camera.position.sub(orbit.target).applyAxisAngle(spin, .01).add(orbit.target); camera.lookAt(orbit.target); } else { person.turn += .01; stand(); } renderer.render(scene, camera); gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, dot); const u = performance.now(); times.push(u - t); t = u; if (times.length % 10 === 0) { await new Promise(r => setTimeout(r)); t = performance.now(); } }
-      camera.position.copy(from); person.turn = turned; busy = false; if (state.view === 'walk') stand(); redraw(); times.sort((a, b) => a - b); const slow = times.slice(Math.floor(times.length * .95)); return { mean: 1000 * times.length / times.reduce((a, b) => a + b), slowest5: 1000 * slow.length / slow.reduce((a, b) => a + b), triangles: renderer.info.render.triangles };
+      for (let t = performance.now(); t < end;) { if (state.camera === 'orbit') { camera.position.sub(orbit.target).applyAxisAngle(spin, .01).add(orbit.target); camera.lookAt(orbit.target); } else { person.turn += .01; stand(); } renderer.render(scene, camera); gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, dot); const u = performance.now(); times.push(u - t); t = u; if (times.length % 10 === 0) { await new Promise(r => setTimeout(r)); t = performance.now(); } }
+      camera.position.copy(from); person.turn = turned; busy = false; if (state.camera === 'walk') stand(); redraw(); times.sort((a, b) => a - b); const slow = times.slice(Math.floor(times.length * .95)); return { mean: 1000 * times.length / times.reduce((a, b) => a + b), slowest5: 1000 * slow.length / slow.reduce((a, b) => a + b), triangles: renderer.info.render.triangles };
     },
   };
   document.body.dataset.ready = '1';

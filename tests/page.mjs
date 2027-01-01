@@ -66,7 +66,7 @@ try {
   const curb = await run('lab.measure(' + JSON.stringify(truth.beside[0]) + ', ' + JSON.stringify(truth.beside[1]) + ')'); check(curb.source === 'modelled', 'beside a curb it says modelled', curb.source);
 
   // Clicking two points
-  await run('lab.set("view", "orbit"); lab.look([150, 60, 170], [150, 0, 118])'); await wait(300);
+  await run('lab.set("camera", "orbit"); lab.look([150, 60, 170], [150, 0, 118])'); await wait(300);
   const ends = [[140, 118], [158, 119.5]]; for (const p of ends) await click(...await run(`lab.pixel(${JSON.stringify(p)})`));
   const read = await text(), long = Math.hypot(ends[1][0] - ends[0][0], ends[1][1] - ends[0][1]);
   check(/slope/.test(read) && /measured|modelled|estimated/i.test(read) && Math.abs(parseFloat(read) - long) < .1, 'two clicks on the road measure', read.slice(0, 60));
@@ -120,8 +120,8 @@ try {
     let to = await look('none'); const before = await heights(to, spots, 'ground'), roofs = await heights(to, rest), was = await measured(), bare = await at(to, truth.roofs);
     await run('lab.set("season", "winter")'); to = await look('none'); const after = await heights(to, spots, 'ground'), miss = after.map((y, k) => Math.abs(y - before[k] - truth.snow[k].depth * .02)).filter(Number.isFinite);
     check(miss.length > 150 && Math.max(...miss) < .012, 'snow is drawn as deep as it should lie', `${miss.length} places, worst ${(Math.max(...miss) * 100).toFixed(1)} cm off`);
-    for (const d of [.05, .1]) { await run(`lab.set("depth", ${d})`); const list = await heights(to, spots, 'ground'), off = list.map((y, k) => Math.abs(y - before[k] - truth.snow[k].depth * d)).filter(Number.isFinite); check(off.length > 150 && Math.max(...off) < .012 + d * .2, `also at ${d * 100} cm`, `worst ${(Math.max(...off) * 100).toFixed(1)} cm off`); }
-    check(/belly drags/.test(await run('document.querySelector("#climbing").textContent')), 'in 10 cm of snow the page says the belly drags'); await run('lab.set("depth", .02)'); check(/belly clears/.test(await run('document.querySelector("#climbing").textContent')), 'in 2 cm it clears');
+    for (const d of [.05, .1]) { await run(`lab.set("snowDepth", ${d})`); const list = await heights(to, spots, 'ground'), off = list.map((y, k) => Math.abs(y - before[k] - truth.snow[k].depth * d)).filter(Number.isFinite); check(off.length > 150 && Math.max(...off) < .012 + d * .2, `also at ${d * 100} cm`, `worst ${(Math.max(...off) * 100).toFixed(1)} cm off`); }
+    check(/belly drags/.test(await run('document.querySelector("#climbing").textContent')), 'in 10 cm of snow the page says the belly drags'); await run('lab.set("snowDepth", .02)'); check(/belly clears/.test(await run('document.querySelector("#climbing").textContent')), 'in 2 cm it clears');
     const wetRoad = await at(to, truth.wet_road), whiteRoad = await at(to, truth.white_road), split = (middle(wetRoad.map(light)) + middle(whiteRoad.map(light))) / 2;
     check(middle(whiteRoad.map(light)) > middle(wetRoad.map(light)) * 1.3 && share(wetRoad, c => light(c) < split) > .9 && share(whiteRoad, c => light(c) > split) > .9 && (await run('lab.salted()')).streets.sort().join() === truth.streets.join(), 'salted streets are bare, the others white', `${percent(share(wetRoad, c => light(c) < split))} and ${percent(share(whiteRoad, c => light(c) > split))}: ${truth.streets.join(', ')}`);
     const now = await heights(to, rest), is = await measured(); check(now.slice(0, truth.walls.length).every((y, k) => y === roofs[k]), 'winter moves no building');
@@ -141,22 +141,22 @@ try {
     await shot('page-winter-above.png');
     to = await look('grip'); const key = await dots(), up = await at(to, truth.climbs), slip = await at(to, truth.slips), marked = await at(to, truth.ice), purple = c => c[0] > c[1] * 1.15 && c[2] > c[1] * 1.15;
     check(share(up, c => c[1] > c[0] * 1.1) > .9 && share(slip, c => c[0] > c[1] * 1.2) > .9 && share(marked, purple) > .85 && purple(key.ice), 'the grip view shows where it can climb, where not, and ice', `${percent(share(up, c => c[1] > c[0] * 1.1))}, ${percent(share(slip, c => c[0] > c[1] * 1.2))}, ${percent(share(marked, purple))}`);
-    const shares = {}; for (const c of ['low', 'normal', 'high']) { await run(`lab.set("snow", "${c}")`); shares[c] = { within: await run('lab.within()'), area: (await run('lab.reached()')).area }; }
+    const shares = {}; for (const c of ['low', 'normal', 'high']) { await run(`lab.set("winterCase", "${c}")`); shares[c] = { within: await run('lab.within()'), area: (await run('lab.reached()')).area }; }
     const same = (a, b) => Math.abs(a.within - b.within) < 1e-6 && Math.abs(a.area - b.area) < .003, tell = a => `${percent(a.within)}, ${a.area.toFixed(0)} m2`;
     check(Object.entries(truth.cases).every(([c, q]) => same(shares[c], q)), 'the page and Python agree on what can be climbed and where it gets, in every case', Object.values(shares).map(tell).join('; '));
-    await run('lab.set("snow", "normal")'); const mixed = []; for (const q of truth.mixed) { await run(Object.entries(q.set).map(([k, v]) => `lab.set("${k}", ${JSON.stringify(v)})`).join(';')); mixed.push({ within: await run('lab.within()'), area: (await run('lab.reached()')).area }); }
+    await run('lab.set("winterCase", "normal")'); const mixed = []; for (const q of truth.mixed) { await run(Object.entries(q.set).map(([k, v]) => `lab.set("${k}", ${JSON.stringify(v)})`).join(';')); mixed.push({ within: await run('lab.within()'), area: (await run('lab.reached()')).area }); }
     check(truth.mixed.every((q, k) => same(mixed[k], q)), 'and for other shares, depths, draws, curbs and corners', mixed.map(tell).join('; '));
-    await run(`lab.set("salted", .5); lab.set("seed", ${JSON.parse(readFileSync(join(web, "data/meta.json"), "utf8")).seasons.seed}); lab.set("climb", .08); lab.set("corners", "mapped")`); await run('lab.set("roads", .5); lab.set("depth", .02)');
+    await run(`lab.set("saltedSidewalks", .5); lab.set("seed", ${JSON.parse(readFileSync(join(web, "data/meta.json"), "utf8")).seasons.seed}); lab.set("robot.climb", .08); lab.set("robot.crossing", "mapped")`); await run('lab.set("saltedRoads", .5); lab.set("snowDepth", .02)');
     { // One source: the picture of the network, its text and the number in the panel
       to = await look('network'); const { area } = await run('lab.reached()'), said = await run('document.querySelector(".legend").textContent'), gets = await at(to, truth.gets), stuck = await at(to, truth.stuck);
       check(share(gets, c => c[1] > c[0] * 1.1) > .9 && share(stuck, c => c[0] > c[1] * 1.2) > .9, 'in winter the network view shows the winter network', `${percent(share(gets, c => c[1] > c[0] * 1.1))} and ${percent(share(stuck, c => c[0] > c[1] * 1.2))}`);
       check(Math.abs(area - truth.cases.normal.area) < .003 && said.includes(`${area.toFixed(0)} of 1870 m2`) && (await run('document.querySelector("#piece").textContent')).includes(`${area.toFixed(0)} m2`), 'its text and the panel give the same number', `${area.toFixed(0)} m2`);
     }
 
-    await run('lab.set("salted", 0); lab.set("overlay", "none")'); const walks = [...truth.swept, ...truth.unswept], covered = await at(to, walks); await run('lab.set("salted", 1)'); const all = await at(to, walks), darker = all.map((c, k) => light(c) / light(covered[k])); // each place against itself: some are in the sun
+    await run('lab.set("saltedSidewalks", 0); lab.set("overlay", "none")'); const walks = [...truth.swept, ...truth.unswept], covered = await at(to, walks); await run('lab.set("saltedSidewalks", 1)'); const all = await at(to, walks), darker = all.map((c, k) => light(c) / light(covered[k])); // each place against itself: some are in the sun
     check(share(darker, v => v < .85) > .97, 'the slider clears nothing at 0 and all at 100%', `${percent(share(darker, v => v < .85))} of places turn dark, middle ${middle(darker).toFixed(2)}`);
-    await run('lab.set("snow", "normal"); lab.set("sky", "cloud")'); const flatLight = await at(to, truth.bright), flatDim = await at(to, truth.dim);
-    check(Math.abs(middle(flatLight.map(light)) - middle(flatDim.map(light))) < middle(flatLight.map(light)) * .06, 'under clouds there are no shadows'); await run('lab.set("sky", "sun")');
+    await run('lab.set("winterCase", "normal"); lab.set("weather", "overcast")'); const flatLight = await at(to, truth.bright), flatDim = await at(to, truth.dim);
+    check(Math.abs(middle(flatLight.map(light)) - middle(flatDim.map(light))) < middle(flatLight.map(light)) * .06, 'under clouds there are no shadows'); await run('lab.set("weather", "clear")');
     const table = await run('document.querySelector("#climbing").textContent'), meta = JSON.parse(readFileSync(join(web, 'data/meta.json'), 'utf8')).seasons, [two, five] = meta.winter.map(w => w.cases.normal);
     const normals = await run('[...document.querySelectorAll(".mixes .normal")].map(e => [...e.parentElement.children].slice(0, 3).map(c => c.textContent).join(""))');
     check(Object.entries(two.surfaces).every(([k, q]) => table.includes(k + q.grip + q.drag)) && ['within', 'connected', 'salted'].every(k => table.includes([two, five].map(q => `${percent(q.spread[k][1])} (${(q.spread[k][0] * 100).toFixed(0)} to ${percent(q.spread[k][2])})`).join(''))) && ['connected', 'run_up', 'no_ice'].every(k => table.includes(percent(two[k]) + percent(five[k]))) && normals.join() === '0.250.115%,0.250.25%', 'the tables show grip, drag and climb at 2 and 5 cm, and mark the normal case');
@@ -191,12 +191,12 @@ try {
   for (const name of ['City of Seattle', 'USGS 3DEP', 'Elm Street Lab', '2021-04-13']) check(body.includes(name), 'credits name ' + name);
 
   // Settings
-  check(await run('Object.keys(lab.state).sort().join()') === 'cars,climb,corners,depth,measure,overlay,people,roads,salted,season,seed,sky,snow,view', 'one state object holds every setting');
+  check(await run('Object.keys(lab.state).sort().join()') === 'buildings,camera,cars,changingWeather,clockSpeed,date,detail,hour,measure,overlay,people,quality,robot,saltedRoads,saltedSidewalks,season,seed,snowDepth,weather,winterCase', 'one state object holds every setting');
   check(await run('[...document.querySelectorAll(".coming")].length === 2 && [...document.querySelectorAll(".coming :is(button, input)")].every(e => e.disabled)'), 'what is not built is disabled');
   await run('lab.set("overlay", "network")'); const rows = JSON.parse(readFileSync(join(web, "data/meta.json"), "utf8")).network, told = [];
-  for (const row of rows) { await run(`lab.set("climb", ${row.climb_m}); lab.set("corners", "${row.corners}")`); told.push(await run('document.querySelector(".legend").textContent')); }
+  for (const row of rows) { await run(`lab.set("robot.climb", ${row.climb_m}); lab.set("robot.crossing", "${row.corners}")`); told.push(await run('document.querySelector(".legend").textContent')); }
   check(rows.length === 4 && rows.every((row, i) => told[i].includes(`${row.parts[0].area_m2.toFixed(0)} as recorded`) && Object.entries(row.cases_m2).slice(2).every(([k, v]) => told[i].includes(`${v.toFixed(0)} if curbs are ${k}`)) && told[i].includes(`${row.cases_m2['measured curbs only'].toFixed(0)} with measured curbs only`)), 'the network follows the climb height and the crossing rule', rows.map(r => r.parts[0].area_m2.toFixed(0)).join(' '));
-  await run('lab.set("climb", .08); lab.set("corners", "mapped")');
+  await run('lab.set("robot.climb", .08); lab.set("robot.crossing", "mapped")');
   const pictures = { source: 'page-source.png', network: 'page-network.png', curbs: 'page-curbs.png' };
   await run('lab.home()'); for (const [overlay, file] of Object.entries(pictures)) { await run(`lab.set("overlay", "${overlay}")`); await shot(file); }
   await run('lab.set("overlay", "none")'); await shot('page.png');
@@ -223,7 +223,7 @@ try {
 
   // Files of two exports
   swap['/data/network.bin.gz'] = body => { const raw = gunzipSync(body); raw[raw.length - 1] ^= 1; return gzipSync(raw); };
-  await run('delete document.body.dataset.ready'); const before = errors.length; await send('Page.reload'); await wait(1500);
+  await run('delete document.body.dataset.ready'); const before = errors.length; await send('Page.reload'); for (let k = 0; k < 200 && !await run('!!(document.querySelector("#stop") || document.body?.dataset.ready)').catch(() => false); k++) await wait(100);
   check(await run('document.body.dataset.ready === undefined && /different exports/.test(document.querySelector("#stop")?.textContent)'), 'a file from another export stops the page'); delete swap['/data/network.bin.gz']; errors.splice(before);
 
   // Phone

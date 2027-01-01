@@ -1,3 +1,4 @@
+import { get, put } from './state.js';
 // The panel: buttons, sliders, legends. Adapted from Elm Street Lab, common/shell.js,
 // MIT, Copyright (c) 2026 John Pignato. See NOTICE.
 export const make = (tag, props = {}, ...kids) => { const e = Object.assign(document.createElement(tag), props); e.append(...kids); return e; };
@@ -16,18 +17,18 @@ export function shell({ title, lead, state, change }) {
   const setting = (text, coming) => { const s = make('div', { className: 'setting' + (coming ? ' coming' : '') }, make('span', {}, text, ...(coming ? [make('em', { textContent: 'coming' })] : []))); settings.append(s); return s; };
   return {
     canvas, main, aside, say, more, fold,
-    set(key, value) { setters[key](value); },
+    set(key, value) { if (setters[key]) setters[key](value); else { put(state, key, value); change(key); } },
     // Buttons in a row, one pressed at a time. The text names the setting.
     choose(key, text, options, { coming = false } = {}) {
       const box = setting(text, coming), row = make('div', { className: 'row' }); row.setAttribute('role', 'group'); row.setAttribute('aria-label', text);
-      const show = () => { for (const b of row.children) b.setAttribute('aria-pressed', b.dataset.v === String(state[key])); };
-      setters[key] = v => { state[key] = v; show(); change(key); };
+      const show = () => { for (const b of row.children) b.setAttribute('aria-pressed', b.dataset.v === String(get(state, key))); };
+      setters[key] = v => { put(state, key, v); show(); change(key); };
       for (const [v, name] of options) { const b = make('button', { textContent: name, disabled: coming, onclick: () => setters[key](v) }); b.dataset.v = v; row.append(b); }
       show(); box.append(row); return box;
     },
     slide(key, text, { min = 0, max = 1, step = .01, show = v => v }, { coming = false } = {}) {
-      const box = setting(text, coming), b = make('b', { textContent: show(state[key]) }), i = make('input', { type: 'range', min, max, step, value: state[key], disabled: coming });
-      i.setAttribute('aria-label', text); setters[key] = v => { i.value = v; state[key] = +v; b.textContent = show(+v); change(key); };
+      const box = setting(text, coming), b = make('b', { textContent: show(get(state, key)) }), i = make('input', { type: 'range', min, max, step, value: get(state, key), disabled: coming });
+      i.setAttribute('aria-label', text); setters[key] = v => { i.value = v; put(state, key, +v); b.textContent = show(+v); change(key); };
       i.oninput = () => setters[key](i.value); box.firstChild.append(b); box.append(i); return box;
     },
     bar(ramp, left, right, note = '') { const k = make('div', { className: 'key' }); k.style.background = css(ramp); legend.replaceChildren(k, make('div', { className: 'ends' }, make('span', { textContent: left }), make('span', { textContent: right })), make('small', { textContent: note })); },

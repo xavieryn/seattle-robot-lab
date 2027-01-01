@@ -13,7 +13,7 @@ from scipy.ndimage import binary_dilation
 
 from seattle import export, fetch, ground, reach, seasons, things
 
-FILES = {"meta.json", "limits.json", "grid.bin.gz", "ground.bin.gz", "buildings.bin.gz", "network.bin.gz", "snow.bin.gz"}
+FILES = {"meta.json", "limits.json", "grid.bin.gz", "ground.bin.gz", "buildings.bin.gz", "network.bin.gz", "snow.bin.gz", "looks.gz", "objects.gz", "greenery.gz"}
 
 
 def bumpy(n=257):
@@ -339,3 +339,16 @@ def test_page_facts(g, real, written):
     edge = meta["errors"]["edge_m"]
     assert 0.2 < edge["median"] < 0.5 and 0.8 < edge["worst"] < 1.3 and edge["curbs"] == sum(c.placed == "LiDAR" for c in g.curbs)
     assert {"City of Seattle", "USGS 3DEP"} <= {c["name"] for c in meta["credits"]}
+
+
+def test_a_detail_file_reads_back(tmp_path, monkeypatch):
+    kinds = np.array([[1, 10], [3, 4]], np.uint8)
+    at = np.array([[0.5, -2, 7]], np.float32)
+    part = lambda *arrays: SimpleNamespace(export=lambda block: ({"count": 2}, dict(arrays)))
+    monkeypatch.setitem(export.PARTS, "looks", part(("kinds", kinds), ("at", at)))
+    assert export.write_part("looks", None, "v" * export.STAMP, tmp_path) == {"count": 2}
+    facts, arrays = export.read_part("looks", tmp_path)
+    assert facts == {"count": 2} and (arrays["kinds"] == kinds).all() and (arrays["at"] == at).all()
+    monkeypatch.setitem(export.PARTS, "looks", part(("at", at.astype(float))))
+    with pytest.raises(ValueError, match="at"):
+        export.write_part("looks", None, "v" * export.STAMP, tmp_path)
