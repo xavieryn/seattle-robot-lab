@@ -28,7 +28,9 @@ Every value is marked measured or estimated. This is a simulation, not a safety 
 ## Sources
 
 - City of Seattle open data: building outlines, sidewalks, curb ramps, streets, trees. The city makes no representation or warranty as to its accuracy
+- City of Seattle open data also gives poles, wires, signs, driveways, surfaces, walls, stairs and drains
 - US Geological Survey 3DEP LiDAR, 2021, public domain
+- [OpenStreetMap](https://www.openstreetmap.org/copyright): one hydrant, crossings and kerbs. © OpenStreetMap contributors, ODbL
 - [OpenStreet3D](https://openstreet3d.org), built by Cyvl and contributors
 - The page's panel, buttons, sliders and styles (`web/shell.js`, `web/page.css`) were copied and adapted from [Elm Street Lab](https://github.com/jpig18/elm-street-lab), MIT; see [NOTICE](NOTICE)
 - [three.js](https://threejs.org) 0.188.0, MIT, in `web/vendor`; ground pictures from [Poly Haven](https://polyhaven.com), CC0, see [web/assets/LICENSES.md](web/assets/LICENSES.md)
