@@ -162,6 +162,17 @@ def test_a_wheel_on_the_ground_close_to_a_wall_is_no_hit(gap):
     assert d.qpos[0] > 5
 
 
+def test_snow_under_its_front_lifts_its_front():
+    season = flat(grip=.5)
+    season.top[:, 121:] += .09  # deep enough for the belly, and none of it under the wheels
+    m = robot.build(season)
+    d = robot.place(m, season, 121 * CELL, 6, 0)
+    for _ in range(300):
+        robot.drive(m, d, 0, 0)
+        robot.step(m, d, season)
+    assert d.xmat[1].reshape(3, 3)[2, 0] > .003
+
+
 def belly_cost(depth, **how):
     """Share of its weight that holds it back beyond the drag on its wheels, from how steep it still climbs."""
     season = flat(grip=.5, snow=depth)

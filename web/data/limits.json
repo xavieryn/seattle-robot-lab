@@ -1,5 +1,5 @@
 {
- "version": "6850f82e87af362d",
+ "version": "62e48413cf076065",
  "items": [
   {
    "id": "curbs",
@@ -292,7 +292,7 @@
   {
    "id": "robot",
    "title": "The robot: our own, and nobody's product",
-   "text": "Its size, weight and motors are in our list of assumptions; most are guesses. Its looks are made up. The 30 recorded runs were driven in a physics program, not on the street. When you drive it, or press Go, a simpler simulation moves it: the wheels of one side always turn together there, nothing tips over, and no result of ours comes from it. 9 trained drivers can take the wheel; they learned in the same simpler simulation, on this same block, so how they do elsewhere is not known. The tests use one stretch of street where none had practised. There none of them arrives clearly more often than the robot that just follows the map, and practice in snow does not change that: mostly the route decides. On snow, those that practised in snow slide less. People and cars are not there to be met.",
+   "text": "Its size, weight and motors are in our list of assumptions; most are guesses. Its looks are made up. The 36 recorded runs were driven in a physics program, not on the street. When you drive it, or press Go, a simpler simulation moves it: the wheels of one side always turn together there, nothing tips over, and no result of ours comes from it. 9 trained drivers can take the wheel; they learned in the same simpler simulation, on this same block, so how they do elsewhere is not known. The tests use one stretch of street where none had practised. There none of them arrives clearly more often than the robot that just follows the map, and practice in snow does not change that: the route decides, and the luck of what is salted. Going round steep slopes helps a lot in the winter shown here, and not at all on average over six winters we drew. On snow, drivers that practised in snow slide less. People and cars are not there to be met.",
    "links": []
   },
   {

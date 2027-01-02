@@ -6,7 +6,7 @@ How a delivery ends. If two are true in one look, the first of them counts:
   arrived     its middle is within 0.5 m of the goal
   left_path   all wheels are in the road, away from a crossing it may use; or its middle was off sidewalks, ramps and crossings for 2 seconds in a row
   stuck       it has not moved 0.5 m in 15 seconds
-  late        one minute, plus twice the time the route takes at 1 m/s
+  late        one minute, plus twice the time the usual route takes at 1 m/s, whatever route it follows
   no_route    the map has no way there: not a failure of the robot
 Two things changed after a first test, whose results were thrown away: the 2 seconds (a robot drove 25 s through yards) and that a crash at the goal is no arrival. The rest was decided before any result was seen.
 A slide is more than 0.5 m of motion that the wheels did not ask for. It does not end the delivery.
@@ -20,7 +20,7 @@ from typing import NamedTuple
 import numpy as np
 import shapely
 from numba import njit
-from scipy.ndimage import distance_transform_edt, gaussian_filter1d, label
+from scipy.ndimage import distance_transform_edt, gaussian_filter1d, label, uniform_filter
 
 from seattle import ground, robot, seasons
 from seattle.ground import BUILDING, CELL, RAMP, ROAD, SIDEWALK
@@ -42,6 +42,7 @@ UNKNOWN = "CBR-30664", "CBR-39234"  # ramps whose slope the laser points do not 
 WIDE = 2  # cells in a square of the map
 EDGE = 6.0  # metres of ground around a route that the physics knows
 NEVER = 1e9
+STEEP = 20.0  # metres of detour that one metre is worth, for each 1% of slope out of reach
 
 
 class Delivery(NamedTuple):
@@ -83,6 +84,40 @@ def _search(cost, a, b):
                     if far < best[n]:
                         best[n], came[n] = far, k
                         heapq.heappush(queue, (far, n))
+    path = [b]
+    while came[path[-1]] >= 0:
+        path.append(came[path[-1]])
+    return np.array(path[::-1])
+
+
+@njit(cache=True)
+def _climb(cost, up, left, drag, a, b, steep):
+    """As _search, with slopes: a metre costs `steep` more for each 1% of slope that is out of reach.
+
+    `up`: rise over run to the east and to the south; `left`: grip, and `drag`, square by square."""
+    rows, cols = cost.shape
+    best, came = np.full(rows * cols, np.inf), np.full(rows * cols, -1, np.int64)
+    best[a] = 0.0
+    queue = [(0.0, a)]
+    while queue:
+        d, k = heapq.heappop(queue)
+        if k == b:
+            break
+        if d > best[k]:
+            continue
+        i, j = k // cols, k % cols
+        for di in (-1, 0, 1):
+            for dj in (-1, 0, 1):
+                u, v = i + di, j + dj
+                if (di or dj) and 0 <= u < rows and 0 <= v < cols and cost[u, v] < NEVER:
+                    far = np.hypot(di, dj)
+                    rise = (up[0, u, v] * dj + up[1, u, v] * di) / far
+                    side = (up[1, u, v] * dj - up[0, u, v] * di) / far
+                    lack = rise + drag[u, v] - np.sqrt(max(left[u, v]**2 - side**2, 0.0))
+                    to, n = d + far * (cost[u, v] + steep * 100 * max(lack, 0.0)), u * cols + v
+                    if to < best[n]:
+                        best[n], came[n] = to, k
+                        heapq.heappush(queue, (to, n))
     path = [b]
     while came[path[-1]] >= 0:
         path.append(came[path[-1]])
@@ -136,12 +171,21 @@ class Map:
         k = np.argmin((a + i0 - i)**2 + (b + j0 - j)**2)
         return int((a[k] + i0) * self.cost.shape[1] + b[k] + j0)
 
-    def route(self, start, goal):
-        """Points x, z from start to goal, or None."""
+    def slopes(self, grip, drag, H=None):
+        """What route() needs to go round slopes: rise over run, grip and drag under the robot, square by square.
+
+        Grip and drag are numbers, the same everywhere, or grids. H: what wheels stand on, if not the bare ground."""
+        m, n = (s * WIDE for s in self.cost.shape)
+        coarse = lambda a: uniform_filter(np.broadcast_to(a, self.g.H.shape).astype(float), 11)[:m, :n].reshape(m // WIDE, WIDE, n // WIDE, WIDE).mean((1, 3))
+        down, east = np.gradient(coarse(self.g.H if H is None else H), WIDE * CELL)
+        return np.array([east, down]), coarse(grip), coarse(drag)
+
+    def route(self, start, goal, slopes=None, steep=STEEP):
+        """Points x, z from start to goal, or None. With `slopes`, it goes round what is too steep if that is not too far."""
         a, b = self.square(start), self.square(goal)
         if a is None or b is None:
             return None
-        path = _search(self.cost, a, b)
+        path = _search(self.cost, a, b) if slopes is None else _climb(self.cost, *slopes, a, b, steep)
         if path[0] != a:
             return None
         cols = self.cost.shape[1]
@@ -209,7 +253,7 @@ def along(g, line, street):
 def deliveries(g, blocked, n, seed, chart=None, street=None, on=True):
     """`n` deliveries from the front of one building to the front of another. They do not know the season.
 
-    With a `street`, only those that use it, or if not `on`, only those that never come onto it."""
+    With a `street`, only those that use it, or if not `on`, only those that never come onto it. `n` None: all there are."""
     m, rng, out = chart or Map(g, blocked), np.random.default_rng(seed), []
     doors = fronts(g, m)
     pairs = [(a, b) for a in doors for b in doors if a != b]
@@ -225,7 +269,7 @@ def deliveries(g, blocked, n, seed, chart=None, street=None, on=True):
         if street is not None and not (along(g, line, street) > USES if on else along(g, line, street) < 0.5):
             continue
         out.append(Delivery(a, b, float(rng.uniform(-np.pi, np.pi)), tuple((round(float(x), 2), round(float(z), 2)) for x, z in line), length(line), int(rng.integers(1 << 31))))
-    if len(out) < n:
+    if n and len(out) < n:
         raise ValueError(f"only {len(out)} deliveries fit here")
     return out
 
@@ -312,9 +356,9 @@ def judge(far, hit, up, road, off, since):
     return "stuck" if since > WAITS - LOOK / 2 else None
 
 
-def run(delivery, season_name, case="normal", world=None, act=None, load=0.0, depth=seasons.DEPTH, seed=seasons.SEED, torque=robot.TORQUE):
-    """One delivery. `act` takes a State and gives metres and radians a second. Without one, the Follower drives."""
-    line = world.map.route(delivery.start, delivery.goal)
+def run(delivery, season_name, case="normal", world=None, act=None, load=0.0, depth=seasons.DEPTH, seed=seasons.SEED, torque=robot.TORQUE, line=None):
+    """One delivery. `act` takes a State and gives metres and radians a second. Without one, the Follower drives. `line`: another route than the usual one."""
+    line = world.map.route(delivery.start, delivery.goal) if line is None else line
     if line is None:
         return Result("no_route", np.zeros((0, 7), np.float32), 0, 0.0, 0.0, 0.0)
     act, season, g = act or Follower(), world.season(season_name, case, depth, seed), world.g
@@ -324,7 +368,7 @@ def run(delivery, season_name, case="normal", world=None, act=None, load=0.0, de
     window = slice(lo[1], min(hi[1], g.S.shape[0])), slice(lo[0], min(hi[0], g.S.shape[1]))
     m = robot.build(season, world.blocked, load, torque, window)
     d = robot.place(m, season, *(np.array(delivery.start) - edge), delivery.turn)
-    limit, steps = 60 + 2 * length(line), round(LOOK / robot.STEP)
+    limit, steps = 60 + 2 * delivery.length, round(LOOK / robot.STEP)
     gv = gw = 0.0
     asked, path, end = (0.0, 0.0), [], "late"
     off, anchor, since, slides, slid, now, calm, lean, hit = 0.0, np.array(delivery.start), 0.0, 0, 0.0, 0.0, 0.0, 1.0, False

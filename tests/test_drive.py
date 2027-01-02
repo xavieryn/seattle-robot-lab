@@ -168,6 +168,26 @@ def test_one_wheel_on_the_crossing_is_enough(street, at, left):
     assert drive._road(m, d, street, w.map.legal) == left
 
 
+def test_a_longer_way_gets_no_more_time(street):
+    d = order((10, 25.5), (40, 25.5))
+    line = np.array([(10, 25.5), (55, 25.5), (40, 25.5)])
+    r = run(d, "summer", world=city(street), act=lambda s: (.06, 0), line=line)
+    assert r.end == "late" and r.seconds == pytest.approx(60 + 2 * 30, abs=.5)
+
+
+def test_slopes_count_uphill_only():
+    """A bank of 20% across the middle of a wide walk, with a level strip to the side: up it goes round, down it goes straight."""
+    g = town()
+    g.S[(g.S == VERGE) | (g.S == BUILDING)] = SIDEWALK
+    X, Z = np.meshgrid(g.x, g.z)
+    g.H[:] = np.where((Z > 24) & (Z < 30), .2 * np.clip(X - 30, 0, 5), np.where(Z >= 30, .04 * np.clip(X - 20, 0, 25), 0))
+    m = Map(g, np.zeros(g.S.shape, bool))
+    low, high = (12, 26.5), (50, 26.5)
+    slopes = m.slopes(.25, .15)
+    assert m.route(low, high, slopes)[:, 1].max() > 30 > 28 > m.route(high, low, slopes)[:, 1].max()
+    assert m.route(low, high)[:, 1].max() < 28
+
+
 def test_how_a_look_is_judged():
     how = dict(far=9, hit=False, up=1, road=False, off=0, since=0)
     judge = lambda **more: drive.judge(**how | more)

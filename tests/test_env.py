@@ -403,11 +403,32 @@ def test_possible():
     assert env.possible(env.whole(hill(.24, size=n)), line, len(line)) and not env.possible(env.whole(hill(.16, size=n, grip=.25, drag=.1)), line, len(line))
 
 
+@pytest.mark.parametrize("over, can", [(.05, True), (.2, False)])
+def test_a_sideways_slope_takes_grip_from_a_climb(over, can):
+    """Grip 0.25 holds 0.15 uphill and 0.1 of drag only where little of it is needed sideways."""
+    n = 401
+    X, Z = np.meshgrid(np.arange(n) * CELL, np.arange(n) * CELL)
+    line = env.route([(2, 10), (18, 10)])
+    assert env.possible(env.whole(patch(.12 * X + over * Z, grip=.25, drag=.1)), line, len(line)) == can
+
+
 def test_practice_leaves_out_what_nobody_can_do(place):
     w, ds = place
     steep = env.whole(patch(np.tile(np.arange(1400) * CELL * .3, (800, 1)), grip=.2, drag=.1), env.clear(w.blocked), env.zones(w))
     with pytest.raises(ValueError, match="no delivery is possible"):
         env.Practice([steep], [d for d in ds if d.goal[0] > d.start[0] + 10], w.map.edge, 4)
+
+
+def test_the_winter_on_show_is_never_practised(monkeypatch):
+    """Even if the dice would choose it every time."""
+    asked = []
+
+    class Dice:
+        choice = lambda self, of, n, replace: asked.append(of) or of[:n]
+        uniform = lambda self, *a: .02
+    monkeypatch.setattr(np.random, "default_rng", lambda seed: Dice())
+    train.winters(1)
+    assert seasons.SEED not in asked[0] and len(asked[0]) > 9000
 
 
 def test_practice_winters():

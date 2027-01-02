@@ -46,11 +46,7 @@ def block():
 
 def errands(world):
     """(deliveries to practise, deliveries to choose between versions with): all that fit on the block and never come onto the street of the test. A pair of places is in one of them only, both ways."""
-    all_ = lambda n: drive.deliveries(world.g, world.blocked, n, SHUFFLE, world.map, drive.HELD, on=False)
-    try:
-        found = all_(10**6)
-    except ValueError as e:  # it says how many there are
-        found = all_(int(str(e).split()[1]))
+    found = drive.deliveries(world.g, world.blocked, None, SHUFFLE, world.map, drive.HELD, on=False)
     pairs = list(dict.fromkeys(frozenset((d.start, d.goal)) for d in found))
     kept = set(pairs[:CHOOSING // 2])
     return [d for d in found if frozenset((d.start, d.goal)) not in kept], [d for d in found if frozenset((d.start, d.goal)) in kept]
