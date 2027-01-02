@@ -91,7 +91,7 @@ def limits(facts):
              f"Its size, weight and motors are in our list of assumptions; most are guesses. Its looks are made up. "
              + (f"The {runs} recorded runs were driven in a physics program, not on the street. " if runs else "There are no recorded runs yet. ")
              + "When you drive it, or press Go, a simpler simulation moves it: the wheels of one side always turn together there, nothing tips over, and no result of ours comes from it. "
-             + (f"{brains} trained drivers can take the wheel; they learned in the same simpler simulation. " if brains else "No trained driver is in the page yet: Go follows the map. ")
+             + (f"{brains} trained drivers can take the wheel; they learned in the same simpler simulation, on this same block, so how they do elsewhere is not known. In our tests none of them arrives clearly more often than the robot that just follows the map. " if brains else "No trained driver is in the page yet: Go follows the map. ")
              + "People and cars are not there to be met."),
             ("robot_sight", "What the robot sees: mostly guesses",
              f"How far it makes out a person, a car or a curb is a guess for every weather and light. Two things have a source: a laser scanner loses part of its range in rain, and a maker says its robots see {facts['sight']['ceiling_m']} m at most. "

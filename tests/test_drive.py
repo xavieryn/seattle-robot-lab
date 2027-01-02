@@ -181,6 +181,16 @@ def test_a_ramp_of_unknown_slope_can_be_closed(street):
     assert not shut.crossings and shut.route((10, 25.5), (10, 14.5)) is None
 
 
+def test_which_corners_it_may_cross_at(street, monkeypatch):
+    """Only where the city has a ramp, unless any corner will do, and never over a curb that is too high."""
+    def crossings(curb, mapped, **how):
+        ends = [drive.ground.End(f"corner {side}", np.array([30, 20 + side * 3.4]), np.array([30, 20 + side * 5.5]), 1, curb, True, mapped) for side in (-1, 1)]
+        monkeypatch.setattr(drive.ground, "_ends", lambda g, on: ends)
+        return len(Map(street, street.S == BUILDING, **how).crossings)
+    assert crossings(.07, True) == 1 and crossings(.07, False) == 0 and crossings(.07, False, any_corner=True) == 1
+    assert crossings(.09, True) == 0 and crossings(.09, True, climb=.1) == 1
+
+
 @pytest.mark.network
 def test_deliveries_on_the_block(g, real, winter):
     g, (houses, plants, _), plan = g, real, winter[0]
@@ -198,5 +208,8 @@ def test_deliveries_on_the_block(g, real, winter):
     for season, case in (("summer", "normal"), ("winter", "high")):
         r = run(ds[0], season, case, w)
         assert r.end == "arrived" and r.slides == 0
+    shallow, deep = w.season("winter"), w.season("winter", depth=.05)
+    assert np.quantile(deep.top - g.H, .9) == pytest.approx(.05, abs=.003) and np.quantile(shallow.top - g.H, .9) == pytest.approx(.02, abs=.003)
+    assert not np.array_equal(w.season("winter", seed=0).salted, shallow.salted) and w.season("winter") is shallow
     assert np.array_equal(w.season("summer").grip[:1, :1], [[np.float32(seasons.GRIP["dry concrete"][1])]])
 

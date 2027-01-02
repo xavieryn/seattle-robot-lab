@@ -1,0 +1,372 @@
+[
+{
+"driver": "follows the map",
+"season": "summer",
+"snow": "",
+"different": "",
+"runs of 100": 1,
+"arrived": "100",
+"can be done": "100",
+"metres slid": "34.3"
+},
+{
+"driver": "learned in both seasons",
+"season": "summer",
+"snow": "",
+"different": "",
+"runs of 100": 3,
+"arrived": "100 (99 to 100)",
+"can be done": "100",
+"metres slid": "11.9"
+},
+{
+"driver": "learned in summer",
+"season": "summer",
+"snow": "",
+"different": "",
+"runs of 100": 3,
+"arrived": "100 (100 to 100)",
+"can be done": "100",
+"metres slid": "17.3"
+},
+{
+"driver": "learned in winter",
+"season": "summer",
+"snow": "",
+"different": "",
+"runs of 100": 3,
+"arrived": "100 (99 to 100)",
+"can be done": "100",
+"metres slid": "13.3"
+},
+{
+"driver": "follows the map",
+"season": "winter",
+"snow": "2 cm, normal",
+"different": "",
+"runs of 100": 1,
+"arrived": "64",
+"can be done": "65",
+"metres slid": "287.6"
+},
+{
+"driver": "learned in both seasons",
+"season": "winter",
+"snow": "2 cm, normal",
+"different": "",
+"runs of 100": 3,
+"arrived": "64 (63 to 64)",
+"can be done": "65",
+"metres slid": "112.1"
+},
+{
+"driver": "learned in summer",
+"season": "winter",
+"snow": "2 cm, normal",
+"different": "",
+"runs of 100": 3,
+"arrived": "61 (60 to 63)",
+"can be done": "65",
+"metres slid": "312.2"
+},
+{
+"driver": "learned in winter",
+"season": "winter",
+"snow": "2 cm, normal",
+"different": "",
+"runs of 100": 3,
+"arrived": "62 (61 to 63)",
+"can be done": "65",
+"metres slid": "131.5"
+},
+{
+"driver": "follows the map",
+"season": "winter",
+"snow": "5 cm, normal",
+"different": "",
+"runs of 100": 1,
+"arrived": "29",
+"can be done": "49",
+"metres slid": "127.2"
+},
+{
+"driver": "learned in both seasons",
+"season": "winter",
+"snow": "5 cm, normal",
+"different": "",
+"runs of 100": 3,
+"arrived": "29 (26 to 30)",
+"can be done": "49",
+"metres slid": "116"
+},
+{
+"driver": "learned in summer",
+"season": "winter",
+"snow": "5 cm, normal",
+"different": "",
+"runs of 100": 3,
+"arrived": "27 (27 to 31)",
+"can be done": "49",
+"metres slid": "217"
+},
+{
+"driver": "learned in winter",
+"season": "winter",
+"snow": "5 cm, normal",
+"different": "",
+"runs of 100": 3,
+"arrived": "27 (27 to 30)",
+"can be done": "49",
+"metres slid": "109.6"
+},
+{
+"driver": "follows the map",
+"season": "winter",
+"snow": "2 cm, low",
+"different": "",
+"runs of 100": 1,
+"arrived": "42",
+"can be done": "56",
+"metres slid": "374"
+},
+{
+"driver": "follows the map",
+"season": "winter",
+"snow": "2 cm, high",
+"different": "",
+"runs of 100": 1,
+"arrived": "100",
+"can be done": "100",
+"metres slid": "41.2"
+},
+{
+"driver": "follows the map",
+"season": "winter",
+"snow": "1 cm, normal",
+"different": "",
+"runs of 100": 1,
+"arrived": "64",
+"can be done": "65",
+"metres slid": "287.1"
+},
+{
+"driver": "follows the map",
+"season": "winter",
+"snow": "3 cm, normal",
+"different": "",
+"runs of 100": 1,
+"arrived": "63",
+"can be done": "65",
+"metres slid": "276.2"
+},
+{
+"driver": "follows the map",
+"season": "winter",
+"snow": "8 cm, normal",
+"different": "",
+"runs of 100": 1,
+"arrived": "11",
+"can be done": "15",
+"metres slid": "184.7"
+},
+{
+"driver": "follows the map",
+"season": "winter",
+"snow": "10 cm, normal",
+"different": "",
+"runs of 100": 1,
+"arrived": "5",
+"can be done": "7",
+"metres slid": "232.1"
+},
+{
+"driver": "follows the map",
+"season": "winter",
+"snow": "2 cm, normal",
+"different": "another draw of the winter",
+"runs of 100": 5,
+"arrived": "66 (56 to 79)",
+"can be done": "69",
+"metres slid": "207.9"
+},
+{
+"driver": "follows the map",
+"season": "summer",
+"snow": "",
+"different": "full load",
+"runs of 100": 1,
+"arrived": "100",
+"can be done": "100",
+"metres slid": "31.7"
+},
+{
+"driver": "follows the map",
+"season": "winter",
+"snow": "2 cm, normal",
+"different": "full load",
+"runs of 100": 1,
+"arrived": "64",
+"can be done": "65",
+"metres slid": "288.7"
+},
+{
+"driver": "follows the map",
+"season": "summer",
+"snow": "",
+"different": "meal",
+"runs of 100": 1,
+"arrived": "100",
+"can be done": "100",
+"metres slid": "33.7"
+},
+{
+"driver": "follows the map",
+"season": "winter",
+"snow": "2 cm, normal",
+"different": "meal",
+"runs of 100": 1,
+"arrived": "64",
+"can be done": "65",
+"metres slid": "288.3"
+},
+{
+"driver": "follows the map",
+"season": "summer",
+"snow": "",
+"different": "weak motors",
+"runs of 100": 1,
+"arrived": "27",
+"can be done": "100",
+"metres slid": "183"
+},
+{
+"driver": "follows the map",
+"season": "winter",
+"snow": "2 cm, normal",
+"different": "weak motors",
+"runs of 100": 1,
+"arrived": "64",
+"can be done": "65",
+"metres slid": "280.2"
+},
+{
+"driver": "follows the map",
+"season": "summer",
+"snow": "",
+"different": "strong motors",
+"runs of 100": 1,
+"arrived": "100",
+"can be done": "100",
+"metres slid": "39.5"
+},
+{
+"driver": "follows the map",
+"season": "winter",
+"snow": "2 cm, normal",
+"different": "strong motors",
+"runs of 100": 1,
+"arrived": "64",
+"can be done": "65",
+"metres slid": "294.8"
+},
+{
+"driver": "follows the map",
+"season": "summer",
+"snow": "",
+"different": "curbs 5cm higher",
+"runs of 100": 1,
+"arrived": "100",
+"can be done": "100",
+"metres slid": "36.1"
+},
+{
+"driver": "follows the map",
+"season": "winter",
+"snow": "2 cm, normal",
+"different": "curbs 5cm higher",
+"runs of 100": 1,
+"arrived": "64",
+"can be done": "65",
+"metres slid": "289"
+},
+{
+"driver": "follows the map",
+"season": "summer",
+"snow": "",
+"different": "curbs 5cm lower",
+"runs of 100": 1,
+"arrived": "100",
+"can be done": "100",
+"metres slid": "33.6"
+},
+{
+"driver": "follows the map",
+"season": "winter",
+"snow": "2 cm, normal",
+"different": "curbs 5cm lower",
+"runs of 100": 1,
+"arrived": "64",
+"can be done": "65",
+"metres slid": "282.3"
+},
+{
+"driver": "follows the map",
+"season": "summer",
+"snow": "",
+"different": "any corner",
+"runs of 100": 1,
+"arrived": "100",
+"can be done": "100",
+"metres slid": "34.3"
+},
+{
+"driver": "follows the map",
+"season": "winter",
+"snow": "2 cm, normal",
+"different": "any corner",
+"runs of 100": 1,
+"arrived": "64",
+"can be done": "65",
+"metres slid": "287.6"
+},
+{
+"driver": "follows the map",
+"season": "summer",
+"snow": "",
+"different": "two unsure ramps closed",
+"runs of 100": 1,
+"arrived": "100",
+"can be done": "100",
+"metres slid": "34.3"
+},
+{
+"driver": "follows the map",
+"season": "winter",
+"snow": "2 cm, normal",
+"different": "two unsure ramps closed",
+"runs of 100": 1,
+"arrived": "64",
+"can be done": "65",
+"metres slid": "287.6"
+},
+{
+"driver": "learned in both seasons",
+"season": "summer",
+"snow": "",
+"different": "night street lights",
+"runs of 100": 3,
+"arrived": "100 (100 to 100)",
+"can be done": "100",
+"metres slid": "12.1"
+},
+{
+"driver": "learned in both seasons",
+"season": "summer",
+"snow": "",
+"different": "night dark",
+"runs of 100": 3,
+"arrived": "100 (100 to 100)",
+"can be done": "100",
+"metres slid": "12.1"
+}
+]

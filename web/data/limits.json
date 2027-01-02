@@ -1,5 +1,5 @@
 {
- "version": "cb0f6045083599a2",
+ "version": "f41476c55b8ecf6b",
  "items": [
   {
    "id": "curbs",
@@ -292,7 +292,7 @@
   {
    "id": "robot",
    "title": "The robot: our own, and nobody's product",
-   "text": "Its size, weight and motors are in our list of assumptions; most are guesses. Its looks are made up. There are no recorded runs yet. When you drive it, or press Go, a simpler simulation moves it: the wheels of one side always turn together there, nothing tips over, and no result of ours comes from it. 9 trained drivers can take the wheel; they learned in the same simpler simulation. People and cars are not there to be met.",
+   "text": "Its size, weight and motors are in our list of assumptions; most are guesses. Its looks are made up. The 30 recorded runs were driven in a physics program, not on the street. When you drive it, or press Go, a simpler simulation moves it: the wheels of one side always turn together there, nothing tips over, and no result of ours comes from it. 9 trained drivers can take the wheel; they learned in the same simpler simulation, on this same block, so how they do elsewhere is not known. In our tests none of them arrives clearly more often than the robot that just follows the map. People and cars are not there to be met.",
    "links": []
   },
   {

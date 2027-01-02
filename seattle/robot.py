@@ -40,7 +40,7 @@ def _xml(rows, cols, rise, at, load, torque):
     ghost = 'contype="0" conaffinity="0"'
     wheels = "".join(
         f'<body name="w{k}{s}" pos="{x} {y} {WHEEL}"><joint name="s{k}{s}" type="slide" axis="0 0 1" range="-{TRAVEL} {TRAVEL}" stiffness="{STIFF}" damping="{DAMP}" springref="{-sag}"/>'
-        f'<joint name="j{k}{s}" axis="0 1 0" damping=".002" armature=".01" frictionloss=".001"/>'
+        f'<joint name="j{k}{s}" axis="0 1 0" damping=".002" armature=".01" frictionloss=".001" solimpfriction=".9999 .9999 .001"/>'
         f'<geom name="g{k}{s}" type="cylinder" size="{WHEEL} {TREAD / 2}" euler="90 0 0" mass="{WHEEL_MASS}" priority="1" friction="1 .005 .0001"/></body>'
         for k, x in enumerate(AXLES) for s, y in (("l", TRACK), ("r", -TRACK)))
     motors = "".join(f'<velocity joint="j{k}{s}" kv="{GAIN}" forcerange="-{torque} {torque}"/>' for k in range(3) for s in "lr")

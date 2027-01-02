@@ -72,6 +72,11 @@ def test_holds_when_grip_beats_grade():
     assert moved_when_parked(grade=.22, grip=.30, turn=np.pi / 2) < .05
 
 
+def test_the_brake_holds_for_minutes():  # motors alone creep: 5 mm a second and more on this hill
+    path = run(hill(.22, grip=.8), 0, 0, 60)
+    assert np.hypot(*(path[-1, :2] - path[400, :2])) < .02
+
+
 def test_slides_when_grade_beats_grip():
     assert moved_when_parked(grade=.22, grip=.15) > .5
 
@@ -193,3 +198,80 @@ def test_a_window_is_the_same_ground():
             robot.step(m, d, season)
         ends.append(robot.pose(d))
     assert np.allclose(*ends, atol=.02)  # the heights are rounded differently, and bumps make that grow
+
+
+# What the reach model takes for granted, asked of the driven robot in 2 cm of snow
+
+GRIP, DRAG = .25, .10
+
+
+def steered(season, seconds, aim, x=8.0, z=None, v=1.0):
+    """Metres gained uphill, and the farthest it strays sideways, with a driver that keeps the heading aim(x, side) asks for."""
+    middle = season.ride.shape[0] * CELL / 2 if z is None else z
+    m = robot.build(season)
+    d, far = robot.place(m, season, x, middle, aim(x, 0.0)), 0.0
+    for k in range(int(seconds / STEP)):
+        if k % 20 == 0:
+            at, side, turn, _ = robot.pose(d)
+            off = (aim(at, side - middle) - turn + np.pi) % (2 * np.pi) - np.pi
+            robot.drive(m, d, v if abs(off) < .5 else .3 * v, float(np.clip(2.5 * off, -1.5, 1.5)))
+        robot.step(m, d, season)
+        far = max(far, abs(robot.pose(d)[1] - middle))
+    return robot.pose(d)[0] - x, far
+
+
+def zigzag(slope, half, angle=55, seconds=40):
+    """Metres gained uphill in a lane that leaves the robot's middle `half` a metre to each side."""
+    way = [1]
+
+    def aim(x, side):
+        if way[0] * side > half:
+            way[0] = -way[0]
+        return way[0] * np.radians(angle)
+    return steered(hill(slope, size=601, grip=GRIP, drag=DRAG), seconds, aim)[0]
+
+
+def test_zigzag_helps_on_wide_ground_but_hardly_on_a_sidewalk():
+    assert not climbs_hill(.18, GRIP, DRAG)  # straight up it needs 15% or less
+    assert zigzag(.18, half=3) > 5
+    assert zigzag(.18, half=.55) < 2  # every turn slides back what the slant won
+    assert 2 < zigzag(.16, half=.55) < 8
+
+
+def test_ice_counts_by_the_mean_of_six_wheels_only_in_small_patches():
+    """reach.py takes the mean. A whole side on ice stops the robot even on the flat, as the other side then only turns it."""
+    def gains(slope, ice):
+        season = hill(slope, size=401, grip=GRIP, drag=DRAG)
+        season.grip[ice] = .1
+        return steered(season, 12, lambda x, side: -np.clip(side, -.2, .2), x=4)[0]
+
+    def patches(seed, share, cells):
+        on = np.random.default_rng(seed).random((401 // cells + 1,) * 2) < share
+        return np.repeat(np.repeat(on, cells, 0), cells, 1)[:401, :401]
+    assert GRIP - .15 / 6 - DRAG == pytest.approx(.125)  # what the mean allows with a sixth of the ground icy
+    small, wide = ([gains(.06, patches(seed, 1 / 6, cells)) for seed in range(6)] for cells in (3, 8))  # 15 and 40 cm
+    assert min(small) > 8 and sum(q < 3 for q in wide) >= 2
+    assert min(gains(.10, patches(seed, .02, 8)) for seed in range(6)) > 8  # our share of ice
+    side = np.zeros((401, 401), bool)
+    side[:200] = True
+    assert gains((GRIP + .1) / 2 - DRAG - .025, side) < 1
+
+
+def test_a_short_run_up_is_enough():
+    """Half a metre of good ground gives the speed that carries it over what RISE of reach.py allows."""
+    def over(slope, long, room):
+        x = np.arange(401) * CELL
+        season = patch(np.tile(np.clip(x - 10, 0, long) * slope, (401, 1)), grip=GRIP, drag=DRAG)
+        return run(season, 1.5, 0, 10, x=10 - .37 - room)[-1, 0] > 10 + long + .4
+    assert over(.25, 1, .5) and not over(.25, 1, .1)  # lacks 10 cm of height, of 11.5
+    assert not over(.25, 1.5, 2)  # lacks 15
+
+
+def test_the_belly_costs_slope_beyond_the_wheels():
+    def climbs_in(depth, slope):
+        season = hill(slope, size=401, grip=GRIP, drag=seasons.drag("fresh snow", 1, depth), snow=depth)
+        path = run(season, 1, 0, 8, x=10)
+        return path[-1, 0] - path[-300, 0] > .1
+    free = .25 - seasons.drag("fresh snow", 1, .09)
+    assert free == pytest.approx(-.11) and not climbs_in(.09, free - .015) and climbs_in(.09, free - .06)
+    assert climbs_in(.07, -.045)  # the belly is clear: grip less drag is -0.03
