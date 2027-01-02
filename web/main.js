@@ -15,6 +15,7 @@ import { objects } from './objects.js';
 import { greenery } from './greenery.js';
 import { markings, CROSSING } from './markings.js';
 import { beyond } from './beyond.js';
+import { robot } from './robot.js';
 
 const state = defaults();
 const ROAD = 0, CURB = 1, SIDEWALK = 2, RAMP = 3, BUILDING = 6, MEASURED = 1, MODELLED = 2;
@@ -122,7 +123,7 @@ async function start() {
   scene.fog = new THREE.Fog(haze, 260, 1700);
   // What every part of the page may use. docs/PAGE.md says what each is.
   const over = (x, z) => up(x, z) + snowAt(at(x, z)); // what is drawn: the ground, or the snow on it
-  const world = { THREE, scene, camera, renderer, haze, state, meta, version, phone, redraw, colour, random, put, at, up, over, inside, snowy, snowAt, deep, lies, open, zone, packed, n, half, cell, step, lowest, mid, block, H, S, Q, x0, z0 };
+  const world = { THREE, scene, camera, renderer, haze, state, meta, version, phone, redraw, colour, random, put, at, up, over, inside, snowy, snowAt, deep, lies, limit, open, zone, packed, n, half, cell, step, lowest, mid, block, H, S, Q, x0, z0 };
   const details = {}; world.detail = name => details[name] ??= unzip(`data/${name}.gz?v=${version}`).then(b => unpack(b, version)); // a detail file, loaded when asked for
   world.sun = { direction: new THREE.Vector3(...meta.sun.summer), dark: 0 }; world.wet = 0; // set by sky.js: dark goes from 0 by day to 1 at night, wet from 0 to 1
   world.clock = { seconds: link.now.time ?? 0 }; // world seconds since the page opened: the one time base
@@ -132,7 +133,7 @@ async function start() {
 
   const solid = buildings(world, solidFile);
 
-  const trees = plants(world), things = objects(world), yard = greenery(world), paintwork = markings(world), around = beyond(world, { instead: [land.far, land.sides] }), more = [things, yard, paintwork, around], parts = [light, land, solid, trees, ...more];
+  const trees = plants(world), things = objects(world), yard = greenery(world), paintwork = markings(world), around = beyond(world, { instead: [land.far, land.sides] }), bot = robot(world, { main: ui.main, card: ui.card, more: ui.more, commit: c => desk.commit(c) }), more = [things, yard, paintwork, around, bot], parts = [light, land, solid, trees, ...more];
 
   // A flat band that lies on the ground along a line
   const extra = new THREE.Group(); scene.add(extra);
@@ -261,7 +262,7 @@ async function start() {
   ui.main.append(pad);
 
   const hints = { none: 'Click two points on the ground to measure between them.', source: 'Blue was measured, purple is modelled from a curb height, orange was estimated. Click two points to measure.', network: 'Click a red part to see why a robot cannot get there.', curbs: 'Click a curb line for its height.', grip: 'Click the road or the sidewalk for its slope and grip.' };
-  const hint = () => state.measure === 'on' || ['curbs', 'network', 'grip'].includes(state.overlay) ? hints[state.overlay] : onFoot() ? `Walk with W A S D or the arrow keys, and drag to look around. ${state.camera === 'robot' ? 'This is an illustration of what a camera 0.5 m above the ground gets; no robot sees yet. ' : ''}Turn measuring on to click two points.` : 'Measuring is off.';
+  const hint = () => state.measure === 'on' || ['curbs', 'network', 'grip'].includes(state.overlay) ? hints[state.overlay] : bot.holds() ? state.camera === 'robot' ? 'The camera sits on the robot, 0.5 m above the ground.' : 'The camera follows the robot. Drag to look around it.' : onFoot() ? `Walk with W A S D or the arrow keys, and drag to look around. ${state.camera === 'robot' ? 'This is an illustration of what a camera 0.5 m above the ground gets. Press Drive to ride on the robot. ' : ''}Turn measuring on to click two points.` : 'Measuring is off.';
   let fromOrbit = null, controls, busy = false;
   function weather() { // snow as the settings say, on everything that is drawn
     salt(); land.dress(); trees.dress(); for (const p of more) p.dress(); repin(); air(); if (state.overlay !== 'network') show(); tell(); later(); for (const c of controls) c.hidden = !snowy();
@@ -285,7 +286,7 @@ async function start() {
   }
 
   // Start, goal and boxes, on the ground or the snow
-  const marks = new THREE.Group(), ghost = new THREE.Mesh(new THREE.RingGeometry(.28, .4, 32).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ toneMapped: false, depthTest: false, transparent: true })); ghost.visible = false; scene.add(marks, ghost);
+  const marks = new THREE.Group(), ghost = new THREE.Mesh(new THREE.RingGeometry(.28, .4, 32).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ toneMapped: false, depthTest: false, transparent: true })); ghost.visible = false; scene.add(marks, ghost); world.marks = marks;
   function mark() {
     clear(marks); const { start, goal, obstacles } = state.placed;
     for (const [p, tint] of [[start, '#1fa35b'], [goal, '#1f6bff']]) if (p) { const g = new THREE.ConeGeometry(.45, 1.5, 20).rotateX(Math.PI).translate(0, .8, 0), m = new THREE.Mesh(g, new THREE.MeshBasicMaterial({ color: tint, toneMapped: false })); m.position.copy(put(p[0], over(...p), p[1])); marks.add(m); }
@@ -296,22 +297,23 @@ async function start() {
   function trip2() { // what is known about the two ends of a delivery
     const { start, goal } = state.placed; ui.trip.hidden = !start && !goal; if (ui.trip.hidden) return; const { walk, inside: gets } = reached(), near = p => { let best = -1, far = 4; walk.forEach((c, q) => { const d = Math.hypot(x0 + c % n * cell - p[0], z0 + (c / n | 0) * cell - p[1]); if (d < far) { far = d; best = q; } }); return best; };
     const tell = (name, p) => { if (!p) return `${name}: not set. `; const q = near(p); return q < 0 ? `${name}: no sidewalk within 4 m. ` : `${name}: ${gets(q) ? 'the robot can get there and back' : 'out of reach with these settings'}. `; };
-    ui.trip.replaceChildren(make('b', { textContent: 'Delivery' }), tell('Start', start) + tell('Goal', goal), make('small', { textContent: 'By grip and curbs alone, to the nearest sidewalk. The drive itself comes in the next part; boxes do not count yet.' }));
+    ui.trip.replaceChildren(make('b', { textContent: 'Delivery' }), tell('Start', start) + tell('Goal', goal), make('small', { textContent: 'By grip and curbs alone, to the nearest sidewalk. Press Go to see it drive there. Boxes count then, not here.' }));
   }
 
   // The camera glides to where it was sent. The place is set at once; only the picture follows. `?still` in the address, or a visitor who asked for less motion, turns it off.
   const still = /[?&]still\b/.test(location.search) || matchMedia('(prefers-reduced-motion: reduce)').matches, LONG = .6; let ride = null;
   function glide(send) {
     const from = ride ? [camera.position.clone(), camera.quaternion.clone()] : null, was = from ?? [camera.position.clone(), camera.quaternion.clone()]; land_(); send(); if (still || busy) return;
-    ride = { was, to: [camera.position.clone(), camera.quaternion.clone()], at: performance.now() }; camera.position.copy(was[0]); camera.quaternion.copy(was[1]); redraw();
+    ride = { was, to: [camera.position.clone(), camera.quaternion.clone()], gone: 0 }; camera.position.copy(was[0]); camera.quaternion.copy(was[1]); redraw();
   }
   function land_() { if (!ride) return; camera.position.copy(ride.to[0]); camera.quaternion.copy(ride.to[1]); ride = null; redraw(); }
-  function riding() { if (!ride) return false; const t = (performance.now() - ride.at) / 1000 / LONG; if (t >= 1) { land_(); return false; } const e = t * t * (3 - 2 * t); camera.position.lerpVectors(ride.was[0], ride.to[0], e); camera.quaternion.slerpQuaternions(ride.was[1], ride.to[1], e); redraw(); return true; }
+  function riding(dt) { if (!ride) return false; ride.gone += Math.min(dt, .05); const t = ride.gone / LONG; // a long frame slows the glide and does not swallow it
+    if (t >= 1) { land_(); return false; } const e = t * t * (3 - 2 * t); camera.position.lerpVectors(ride.was[0], ride.to[0], e); camera.quaternion.slerpQuaternions(ride.was[1], ride.to[1], e); redraw(); return true; }
   for (const type of ['pointerdown', 'wheel', 'keydown']) addEventListener(type, land_, { capture: true, passive: true });
   function stance(was) { // another camera
-    const walk = onFoot(); document.body.classList.toggle('walk', walk); document.body.classList.toggle('robot', state.camera === 'robot'); orbit.enabled = !walk;
+    const walk = onFoot(); document.body.classList.toggle('walk', walk); document.body.classList.toggle('robot', state.camera === 'robot'); orbit.enabled = !walk && !bot.holds();
     if (was === 'orbit') fromOrbit = [camera.position.clone(), orbit.target.clone()];
-    if (walk) { camera.fov = 65; stand(); } else {
+    if (bot.holds()) camera.fov = state.camera === 'robot' ? 65 : 50; else if (walk) { camera.fov = 65; stand(); } else {
       camera.fov = 50; if (state.camera === 'top') { orbit.target.copy(fromOrbit?.[1] ?? orbit.target).setX(0).setZ(0); camera.position.set(0, orbit.target.y + 215, .5); } else if (fromOrbit) { camera.position.copy(fromOrbit[0]); orbit.target.copy(fromOrbit[1]); } else home(); orbit.update();
     }
     if (walk && !(was === 'walk' || was === 'robot')) { measuring = state.measure; state.measure = 'off'; } else if (!walk && (was === 'walk' || was === 'robot')) state.measure = measuring;
@@ -320,7 +322,7 @@ async function start() {
   let paved = false; const paving = () => { if (paved || state.detail !== 'high') return; paved = true; world.detail('objects').then(d => { land.surfaces(d.arrays.surface_kind); redraw(); }).catch(e => console.error(e)); }; // the city's map of what is paved
   let stood = 'orbit', measuring = 'on';
   // What one setting brings with it, if it is not set as well. Undo must know it, so it is added before the change.
-  const also = c => ({ ...(c.season && !c.date ? { date: c.season === 'winter' ? '01-15' : '06-21' } : {}), ...(c.winterCase && c.saltedSidewalks === undefined ? { saltedSidewalks: winter.salted[['low', 'normal', 'high'].indexOf(c.winterCase)] } : {}), ...c });
+  const also = c => ({ ...(c['robot.mode'] === 'off' && state.camera === 'chase' ? { camera: 'orbit' } : {}), ...(c.season && !c.date ? { date: c.season === 'winter' ? '01-15' : '06-21' } : {}), ...(c.winterCase && c.saltedSidewalks === undefined ? { saltedSidewalks: winter.salted[['low', 'normal', 'high'].indexOf(c.winterCase)] } : {}), ...c });
   const notes = () => { const w = world.weather ?? {}, told = !snowy() && w.snow > .05 ? 'Snow in summer is a picture only: it does not lie, and grip stays that of dry pavement.' : snowy() && w.rain > .05 ? 'Rain in winter is a picture only: the snow stays as deep and as slippery as the settings say.' : ''; ui.note.hidden = !told; if (ui.note.textContent !== told) ui.note.textContent = told; };
   // Where the camera is, for a link: six numbers from above, four on foot
   const seen = () => onFoot() ? [person.x, person.z, person.turn, person.tilt] : [...camera.position, ...orbit.target], atStart = {}, rounded = () => seen().map(v => v.toFixed(1)).join();
@@ -331,7 +333,7 @@ async function start() {
   const refusal = list => `The link had settings this page does not know or cannot use: ${list.join(', ')}. The rest is as it asked.`;
   change = keys => {
     const any = (...list) => list.some(k => keys.includes(k));
-    if (any('camera') && state.camera !== stood) { const was = stood; stood = state.camera; glide(() => stance(was)); }
+    if (any('camera') && state.camera !== stood) { const was = stood; stood = state.camera; if (bot.holds()) { land_(); stance(was); } else glide(() => stance(was)); } else if (any('robot.mode') && state.camera === 'robot') stance(stood);
     paving();
     if (any('overlay', 'measure', 'camera')) { first = null; unpin(); ui.say.textContent = hint(); }
     if (any('season') || snowy() && any('saltedSidewalks', 'saltedRoads', 'snowDepth', 'seed', 'winterCase')) { weather(); mark(); }
@@ -340,7 +342,7 @@ async function start() {
       if (any('overlay') || state.overlay === 'network' && any('robot.climb', 'robot.crossing')) show();
       if (any('robot.climb', 'robot.crossing')) later();
     }
-    if (keys.some(k => k.startsWith('placed.'))) { mark(); trip2(); } notes();
+    if (keys.some(k => k.startsWith('placed.'))) { mark(); trip2(); } notes(); bot.change(keys);
     if (any('hour', 'date', 'clockSpeed', 'season', 'weather', 'changingWeather', 'seed')) tick();
     ui.show(); desk.sync(); redraw();
   };
@@ -356,6 +358,7 @@ async function start() {
   ui.choose('robot.climb', 'Curb the robot climbs', [[.08, '8 cm'], [.1, '10 cm']]);
   ui.choose('robot.crossing', 'Where it crosses streets', [['mapped', 'Corners with a ramp'], ['any', 'Any corner']]);
   ui.choose('robot.wheels', 'Grip of six wheels', [['mean', 'Shared'], ['worst', 'Worst wheel']]);
+  ui.choose('robot.payload', 'Load of the robot you drive', [[0, 'None'], [3.5, '3.5 kg'], [10, '10 kg']]); ui.choose('robot.sees', 'How far the robot sees, mostly guesses', [['off', 'Hide'], ['low', 'Low'], ['normal', 'Middle'], ['high', 'High']]);
   ui.choose('buildings', 'Buildings', [['illustrative', 'Illustrative'], ['measured', 'Measured only']]).append(make('small', { textContent: 'Windows, doors, colours and wall materials are illustrative, not measured.' }));
   ui.choose('detail', 'Detail', [['low', 'Low'], ['high', 'High']]); ui.choose('quality', 'Quality', [['low', 'Low'], ['high', 'High'], ['auto', 'Auto']]);
   controls = [ui.choose('winterCase', 'Winter case', [['low', 'Low grip'], ['normal', 'Normal'], ['high', 'High grip']]), ui.slide('saltedSidewalks', 'Sidewalks salted', { show: v => `${percent(v)}, ${Math.floor(v * luck().order.length + .5)} of ${luck().order.length} fronts` }), ui.slide('saltedRoads', 'Roads salted', { show: v => { const { streets, real } = streetsFor(v); return `${percent(real)}, ${streets.length} of ${winter.streets.length} streets`; } }), ui.slide('seed', 'Luck: who salts first, where ice lies', { max: winter.draws.length - 1, step: 1, show: v => `draw ${v}${v === winter.seed && winter.usual[state.winterCase] ? ', a usual one' : ''}` })];
@@ -388,17 +391,17 @@ async function start() {
   ui.main.append(make('button', { id: 'notreal', textContent: `Not real here: ${limits.length} things`, onclick() { ui.open(true); unreal.open = true; unreal.scrollIntoView({ block: 'start' }); } }));
   const picture = new ImageData(160, 160), shades = [[72, 74, 78], [150, 148, 142], [214, 208, 196], [226, 190, 110], [122, 140, 88], [112, 134, 78], [158, 128, 110]]; for (let i = 0; i < 160; i++) for (let j = 0; j < 160; j++) picture.data.set([...shades[S[Math.min(n - 1, Math.round((i + .5) * n / 160)) * n + Math.min(n - 1, Math.round((j + .5) * n / 160))]], 255], (i * 160 + j) * 4);
   const photo = () => { renderer.render(scene, camera); ui.canvas.toBlob(b => { const a = make('a', { href: URL.createObjectURL(b), download: 'block.png' }); a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 5000); }); };
-  const desk = bar({ ui, state, photo, apply: c => ui.apply(also(c)), map: { picture, left: x0, back: z0, wide: n * cell }, act: tool => { ui.say.textContent = tool ? { start: 'Click where the delivery starts.', goal: 'Click where it goes.', obstacle: 'Click where a box stands. Esc when done.', erase: 'Click a mark to take it away. Esc when done.' }[tool] : hint(); }, view: {
-    first: initial, also, now: () => ({ ...(state.changingWeather ? { time: world.clock.seconds } : {}), ...(rounded() === atStart[state.camera] ? {} : { view: seen() }) }),
+  const desk = bar({ ui, state, photo, robot: bot.row, apply: c => ui.apply(also(c)), map: { picture, left: x0, back: z0, wide: n * cell }, act: tool => { ui.say.textContent = tool ? { start: 'Click where the delivery starts.', goal: 'Click where it goes.', obstacle: 'Click where a box stands. Esc when done.', erase: 'Click a mark to take it away. Esc when done.' }[tool] : hint(); }, view: {
+    first: initial, also, now: () => ({ ...(state.changingWeather ? { time: world.clock.seconds } : {}), ...(bot.holds() || rounded() === atStart[state.camera] ? {} : { view: seen() }) }),
     arrive(all, now, refused, go) { for (const k of ['placed.start', 'placed.goal', 'placed.obstacles']) if (all[k] && ![k === 'placed.obstacles' ? all[k] : [all[k]]].flat().every(inside)) { delete all[k]; refused.push(k); } world.clock.seconds = now.time ?? 0; go(); if (!view(now.view)) refused.push('view'); tick(); ui.say.textContent = refused.length ? refusal(refused) : hint(); },
     reset() { ui.apply({ camera: 'orbit' }); glide(() => { fromOrbit = null; home(); }); }, ghost(p) { ghost.visible = !!p; if (p) { ghost.position.copy(put(p[0], over(...p) + .06, p[1])); ghost.material.color.set(good(p) ? '#1fa35b' : '#d8433b'); } redraw(); },
     jump: (x, z) => glide(() => { if (onFoot()) { if (free(x, z)) { person.x = x; person.z = z; stand(); } } else { const to = put(x, up(x, z), z), by = to.clone().sub(orbit.target); orbit.target.copy(to); camera.position.add(by); orbit.update(); redraw(); } }),
-    where: () => onFoot() ? { at: [person.x, person.z], turn: person.turn } : { at: [orbit.target.x + mid[0], orbit.target.z + mid[1]], turn: Math.atan2(camera.position.x - orbit.target.x, camera.position.z - orbit.target.z) } } });
+    where: () => bot.holds() ? bot.where() : onFoot() ? { at: [person.x, person.z], turn: person.turn } : { at: [orbit.target.x + mid[0], orbit.target.z + mid[1]], turn: Math.atan2(camera.position.x - orbit.target.x, camera.position.z - orbit.target.z) } } });
   let hover = 0; ui.canvas.addEventListener('pointermove', e => { if (!desk.tool || down || hover) return; hover = requestAnimationFrame(() => { hover = 0; const p = hit(e.clientX, e.clientY); desk.tool && ghost && (Array.isArray(p) ? (ghost.position.copy(put(p[0], over(...p) + .06, p[1])), ghost.material.color.set(good(p) ? '#1fa35b' : '#d8433b'), ghost.visible = true) : ghost.visible = false); redraw(); }); });
 
   function fit() { const w = ui.main.clientWidth, h = ui.main.clientHeight; renderer.setSize(w, h, false); camera.aspect = w / h; camera.updateProjectionMatrix(); redraw(); }
   addEventListener('resize', fit); fit(); home(); weather(); mark(); ui.show(); desk.sync(); if (state.camera !== 'orbit') { stood = state.camera; const m = state.measure; stance('orbit'); state.measure = m; }
-  for (const c of ['orbit', 'walk', 'robot', 'top']) if (c === state.camera) atStart[c] = rounded(); if (!view(link.now.view)) link.refused.push('view'); tick(); notes(); trip2(); ui.show();
+  for (const c of ['orbit', 'walk', 'robot', 'top']) if (c === state.camera) atStart[c] = rounded(); if (!view(link.now.view)) link.refused.push('view'); bot.change(['camera', 'robot.mode']); tick(); notes(); trip2(); ui.show();
   function tick() {
     for (const p of parts) p.tick?.(); desk.tick(); redraw(); notes();
     const some = snowy() && state.changingWeather ? Math.ceil(snowfall(world.clock.seconds, state) * 10) / 10 : 1, wet = !snowy() && world.wet > .5; // in ten steps: the block is laid anew at each
@@ -407,14 +410,14 @@ async function start() {
   const draw = () => renderer.render(scene, camera); let last = performance.now();
   renderer.setAnimationLoop(now => {
     if (busy) return; const dt = Math.min(.1, (now - last) / 1000); last = now;
-    if (riding()) { /* on its way */ } else if (!onFoot()) orbit.update(); else { let a = 0, s = 0; for (const k of [...keys, ...held]) { a += moves[k][0]; s += moves[k][1]; } if (a || s) go(Math.sign(a), Math.sign(s), dt); }
+    bot.frame(dt); if (riding(dt) || bot.holds()) { /* on its way, or with the robot */ } else if (!onFoot()) orbit.update(); else { let a = 0, s = 0; for (const k of [...keys, ...held]) { a += moves[k][0]; s += moves[k][1]; } if (a || s) go(Math.sign(a), Math.sign(s), dt); }
     if (state.clockSpeed) { const s = dt * state.clockSpeed; world.clock.seconds += s; advance(state, s); tick(); }
     if (dirty > 0) { dirty--; look(); (light.render ?? draw)(); desk.chart(); } // a still picture costs nothing
   });
   ui.say.textContent = link.refused.length ? refusal(link.refused) : hint();
 
   window.lab = {
-    state, measure, home, shallow, within, reached: () => { clearTimeout(soon); if (state.overlay === 'network') show(); tellReach(); return { share: reached().share, area: reached().area }; }, lies: p => { const what = lies(at(...p)); return { what: winter.names[what], ...limit(what) }; }, deep, salted: () => ({ fronts, area: saltedArea, streets: salty.map(k => winter.streets[k]) }), set: (k, v) => ui.apply(also({ [k]: v })), desk, seen, objects: things.group, surface: p => inside(p) ? SURFACES[S[at(...p)]] : null,
+    state, measure, home, shallow, within, reached: () => { clearTimeout(soon); if (state.overlay === 'network') show(); tellReach(); return { share: reached().share, area: reached().area }; }, lies: p => { const what = lies(at(...p)); return { what: winter.names[what], ...limit(what) }; }, deep, salted: () => ({ fronts, area: saltedArea, streets: salty.map(k => winter.streets[k]) }), set: (k, v) => ui.apply(also({ [k]: v })), desk, seen, objects: things.group, bot, surface: p => inside(p) ? SURFACES[S[at(...p)]] : null,
     look(eye, target) { camera.position.copy(put(eye[0], eye[1], eye[2])); orbit.target.copy(put(target[0], up(target[0], target[2]) + target[1], target[2])); orbit.update(); redraw(); },
     pixel(p) { const v = put(p[0], up(...p), p[1]).project(camera), b = ui.canvas.getBoundingClientRect(); return [b.left + (v.x + 1) / 2 * b.width, b.top + (1 - v.y) / 2 * b.height]; },
     curbs: () => meta.curbs.map(c => c.line).filter(l => l.length > 1).map(l => { const i = (l.length - 1) >> 1, a = l[i], b = l[i + 1]; return [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2]; }),

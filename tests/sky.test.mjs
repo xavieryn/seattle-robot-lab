@@ -5,6 +5,8 @@ import { aims, daylight, illuminance, moon, past2000, scatter, sun, zone } from 
 import { BUILD, DRYING, FIXED, course, leaves, pools, snowfall, weatherAt } from '../web/weather.js';
 import { ROUND, smoothed } from '../web/ground.js';
 import { senses } from '../web/sky.js';
+import { readFileSync } from 'node:fs';
+import { SIGHT } from '../web/drive.js';
 import { defaults } from '../web/state.js';
 
 const CITY = { lat: 47.61, lon: -122.33 }, RAD = Math.PI / 180;
@@ -86,7 +88,8 @@ test('water stands in hollows up to their rim, and nowhere on a slope', () => {
   const at = (i, j) => deep[i * n + j]; assert.equal(at(30, 30), 195 - bowl[30 * n + 30]); assert.equal(at(5, 5), 0); assert.ok(deep.every((d, k) => d === 0 || bowl[k] + d <= 200));
 });
 test('what weather does to the robot is not modelled yet, and it says so', () => {
-  const day = senses(s({})); assert.equal(day.modelled, false); for (const more of [{ weather: 'fog' }, { hour: 1 }, { weather: 'rain', hour: 22 }]) assert.deepEqual(senses(s(more)), day);
+  assert.equal(senses(s({})).modelled, false); SIGHT.table = JSON.parse(readFileSync(new URL('../seattle/sight.json', import.meta.url))); const day = senses(s({})); assert.equal(day.modelled, true);
+  for (const more of [{ weather: 'fog' }, { weather: 'rain' }, { weather: 'snowfall' }]) { const far = senses(s(more)); for (const k of ['people_m', 'cars_m', 'curbs_m']) assert.ok(far[k] < day[k]); } assert.ok(senses(s({}), 1).people_m < day.people_m); // the rule itself is compared with sight.py in drive.test.mjs
   for (const k of ['people_m', 'cars_m', 'curbs_m', 'height_noise_m', 'missed', 'false_alarms']) assert.ok(k in day);
 });
 

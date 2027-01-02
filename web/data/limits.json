@@ -1,5 +1,5 @@
 {
- "version": "523c3d5ff0157912",
+ "version": "cb0f6045083599a2",
  "items": [
   {
    "id": "curbs",
@@ -287,6 +287,18 @@
    "id": "beyond",
    "title": "Everything outside the block is context only, coarse",
    "text": "The ground out to about 500 m has one height every 5 m, from the same laser survey. 810 buildings are the city's outlines with one flat height each, the middle of the laser points on their roof; 35 without enough points have the usual height of the others. Courtyards are filled. 2920 tree crowns stand where the laser saw something tall with many returns outside the outlines; their round shape is made up. Streets have the city's width, or the usual one where the city gives none, and the light and dark of the ground is how strongly it sent the laser back; its colours are made up. The first 20 m are blended so that the block's edge fits. It is drawn hazier than the air is. Nothing out there can be measured, and it has no effect on the robot.",
+   "links": []
+  },
+  {
+   "id": "robot",
+   "title": "The robot: our own, and nobody's product",
+   "text": "Its size, weight and motors are in our list of assumptions; most are guesses. Its looks are made up. There are no recorded runs yet. When you drive it, or press Go, a simpler simulation moves it: the wheels of one side always turn together there, nothing tips over, and no result of ours comes from it. 9 trained drivers can take the wheel; they learned in the same simpler simulation. People and cars are not there to be met.",
+   "links": []
+  },
+  {
+   "id": "robot_sight",
+   "title": "What the robot sees: mostly guesses",
+   "text": "How far it makes out a person, a car or a curb is a guess for every weather and light. Two things have a source: a laser scanner loses part of its range in rain, and a maker says its robots see 61 m at most. In the picture houses block its view; trees, bushes, cars and hills do not.",
    "links": []
   }
  ]

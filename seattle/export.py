@@ -18,11 +18,11 @@ import shapely
 from scipy.interpolate import RegularGridInterpolator
 from scipy.ndimage import distance_transform_edt, maximum_filter
 
-from seattle import beyond, crowns, curbs, fetch, frame, greenery, ground, looks, markings, objects, reach, seasons, things
+from seattle import beyond, crowns, curbs, fetch, frame, greenery, ground, looks, markings, objects, reach, replay, seasons, things
 
 OUT = Path(__file__).resolve().parent.parent / "web" / "data"
 STEP = 0.002  # metres, of the heights in the file
-PARTS = {"looks": looks, "objects": objects, "greenery": greenery, "markings": markings, "beyond": beyond}  # detail, loaded after the plain block
+PARTS = {"looks": looks, "objects": objects, "greenery": greenery, "markings": markings, "beyond": beyond, "robot": replay}  # detail, loaded after the plain block
 Block = namedtuple("Block", "g buildings trees points")
 STAMP = 16  # letters of the stamp at the end of every file
 ROOF, ROOF_FILLED, WALL = range(3)

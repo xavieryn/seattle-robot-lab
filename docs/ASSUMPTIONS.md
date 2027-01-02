@@ -70,3 +70,36 @@ One fresh fall lies evenly on open ground. Steps are rounded off, so there is mo
 | What | Low | Normal | High | Basis |
 |---|---|---|---|---|
 | People per hour | 20 | 100 | 400 | guess; no count for these streets |
+
+## Robot
+
+Nobody publishes the motors, the clearance or the curb a real sidewalk robot climbs. Mass, size and speed are those of Starship's robot where its maker or a third party gives them; the rest are guesses, and curb results are this model's, not a measured robot's. `tests/test_robot.py` checks the behaviour.
+
+| What | Value | Tried | Basis |
+|---|---|---|---|
+| Empty weight | 38 kg | | [maker](https://www.starship.xyz/faq/); Washington allows under 54.4 kg without cargo ([RCW 46.75](https://app.leg.wa.gov/RCW/default.aspx?cite=46.75&full=true)) |
+| Load | 0, 3.5 or 10 kg | | 10 kg: [third party](https://wevolver.com/specs/starship-technologies-starship-robot); 3.5 kg, a meal: guess |
+| Body | 0.70 x 0.57 x 0.57 m | | third party, same page. Six wheels of 0.12 m do not fit in 0.70 m, so ours stand out 2 cm in front and behind |
+| Usual speed | 1.5 m/s | 1.8 | 1.8 is the maker's top speed; the usual one is a guess; Washington allows 2.7 |
+| Wheels | 6, radius 0.12 m, all driven | | number: maker; the rest is a guess |
+| Torque at each wheel | 8 N m | 4, 12 | guess |
+| Clearance | 6 cm | | guess |
+| Springs | each wheel on its own, 3000 N/m | | Elm Street Lab; the maker says bogie |
+| Centre of mass | 0.25 m up; the load 0.38 m | | guess. Stiff, it would tip at 45 degrees empty and 42 full; on its springs it tips sideways at 40 and 36 |
+| Snow under the belly | 1 kPa when squeezed to half, 3 kPa against its front, grip 0.1 | up to 3 and 10 kPa | guess; no source. Starts at 7.5 cm of snow |
+| Steps down and up | the map avoids curbs over 8 cm | | our choice; on dry concrete the model climbs 14 cm straight on |
+| A slide | 0.5 m not asked for by the wheels, faster than 0.1 m/s | | our definition |
+| Time allowed | 1 minute, and twice the route at 1 m/s | | Elm Street Lab |
+
+### The light simulator robots learn in
+It moves six wheels on the real ground with the same grip, drag and slope as MuJoCo. These numbers of `seattle/env.py` were fitted to MuJoCo and have no source of their own. No result comes from it.
+
+| What | Value | Basis |
+|---|---|---|
+| `TWIST`, how hard it is to turn | 0.053 m2 | fitted to MuJoCo |
+| `ROCKS`, rocking while it skids round | 0.42 | fitted to MuJoCo, without a theory |
+| `SLIP`, slower than this a wheel holds | 0.005 m/s | our choice |
+| `STEPS`, height of step it climbs | 3 cm, plus 20 cm times the grip, at most 14 cm | measured in MuJoCo |
+| `LEAN`, a step met aslant | 1.3 | measured in MuJoCo |
+| `TIPS`, slope that ends a practice delivery | 30 degrees ahead, 19 sideways | our choice, on the safe side |
+| `RAY_NOISE`, of the laser | 2 cm | guess by Elm Street Lab |

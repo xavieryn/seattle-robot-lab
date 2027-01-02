@@ -4,7 +4,7 @@ export const defaults = () => ({
   season: 'summer', date: '06-21', hour: 15.5, clockSpeed: 72, // clockSpeed: world seconds in one real second; 0 is paused, 72 a day in 20 minutes
   weather: 'clear', changingWeather: false, // clear, overcast, rain, fog, snowfall
   snowDepth: .02, saltedSidewalks: .5, saltedRoads: .5, winterCase: 'normal', seed: 83, // meta.seasons.seed, a usual draw in the normal case
-  people: 'off', cars: 'off', robot: { climb: .08, payload: 0, crossing: 'mapped', wheels: 'mean' },
+  people: 'off', cars: 'off', robot: { climb: .08, payload: 0, crossing: 'mapped', wheels: 'mean', mode: 'off', run: 0, driver: 'map', sees: 'off' }, // mode: off, drive, go, replay; run: number in the list of recorded runs
   camera: 'orbit', overlay: 'none', measure: 'on',
   buildings: 'illustrative', detail: 'high', quality: 'auto',
   placed: { start: null, goal: null, obstacles: [] }, // [x, z] in the block

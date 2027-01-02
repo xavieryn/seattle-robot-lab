@@ -2,6 +2,7 @@
 // The sky is worked out from the sun's height (scattering in air, haze and ozone). It lights the scene too: no light here is painted on.
 import { aims, illuminance, moon, scatter, starry, sun } from './sun.js';
 import { weatherAt } from './weather.js';
+import { SIGHT, sight, weatherName } from './drive.js';
 
 const SUN = 7, BOOST = 2.5; // strength of the sun outside the air on the page's own scale; what light scattered more than once adds to the sky (a guess)
 const NIGHT = [.082, .090, .108], MOON = [.34, .40, .52]; // the glow of a city sky from all sides, nearly grey and without a source one can see, and a full moon high up: brighter than true beside the day, so that the night can be read. Warm light comes from lamps and windows only
@@ -9,9 +10,12 @@ const SEES = { clear: 11000, overcast: 7000, rain: 2200, fog: 260, snowfall: 900
 const TWICE = [.72, .97, 1.35], OPEN = .86, SNOWED = .64; // how wide the eye is open: less so when snow lies everywhere, or all of it would be one flat white
 const { min, max, abs, sqrt } = Math, mix = (a, b, t) => a + (b - a) * t, step = (a, b, x) => { const t = max(0, min(1, (x - a) / (b - a))); return t * t * (3 - 2 * t); }, bright = c => .2126 * c[0] + .7152 * c[1] + .0722 * c[2];
 
-// How the robot would sense in this hour and weather. Clear-day values for now, whatever the settings say.
-export const senses = (state, dark = 0) => ({ camera: { noise: .03 + .1 * dark, gain: 1 + .8 * dark }, // share of the brightness, and how much longer it exposes at night
-  modelled: false, note: 'not modelled yet', people_m: 30, cars_m: 50, curbs_m: 8, height_noise_m: .01, missed: 0, false_alarms: 0 }); // guesses
+// What the robot makes out in this light and weather, by the table of seattle/sight.py: nothing before robot.gz is loaded. air: world.weather, needed when the weather changes by itself.
+export const senses = (state, dark = 0, air = null, lowSun = false) => {
+  const s = SIGHT.table && sight(SIGHT.table, { weather: weatherName(state, air), dark, lowSun, kind: state.robot.sees === 'off' ? 'normal' : state.robot.sees });
+  return { camera: { noise: .03 + .1 * dark, gain: 1 + .8 * dark }, // share of the brightness, and how much longer it exposes at night: guesses
+    modelled: !!s, note: s ? `${s.names.join(' and ')}: guesses, but for the laser in rain and the ${SIGHT.table.ceiling_m} m` : 'not loaded yet', people_m: s?.person, cars_m: s?.car, curbs_m: s?.curb, height_noise_m: s?.noise, missed: s?.missed, false_alarms: s?.falseAlarms, lidar: s?.lidar };
+};
 
 const AIR = `
   const float GROUND = 6360., TOP = 6420.; const vec3 THIN = vec3(5.802e-3, 13.558e-3, 33.1e-3), OZONE = vec3(.65e-3, 1.881e-3, .085e-3); const float DUST = 3.0e-3;

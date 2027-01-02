@@ -57,9 +57,28 @@ In Python a part has `export(block)` -> `(facts, arrays)`, `limits(facts)` -> `[
 - The same settings and seed give the same picture: use `world.random(seed)`, never `Math.random` or the real time.
 - Nothing is loaded from another site while the page runs. Files from others go to `web/assets` or `web/vendor` with their licence.
 
-## For later: what weather and hour do to the robot
+## The robot
 
-`sky.js` exports `senses(state)`: how far it sees people, cars and curbs, noise in the ground height, missed and false obstacles. Until the robot has a perception model it returns clear-day values and `modelled: false`, and the page says "not modelled yet".
+| Piece | File | Job |
+|---|---|---|
+| Body and physics | `seattle/robot.py` | MuJoCo. Every result we report is driven here |
+| Deliveries and referee | `seattle/drive.py` | routes, `run()`, how a delivery ends |
+| What it sees | `seattle/sight.py`, table `seattle/sight.json` | ten conditions of weather and light; the page reads the same table |
+| Light simulator and senses | `seattle/env.py` | thousands of robots at once, to learn in. Never used for a result |
+| Learning | `seattle/train.py` | run by hand with `uv run --group train python -m seattle.train`; brains go to `data/brains/<practice>_<seed>.npz` |
+| Tests of 100 deliveries | `seattle/trial.py` | every driver, season and case; writes `build/pilot.csv`, `data/pinned/trials.json` and the replays |
+| Replays and brains for the page | `seattle/replay.py` | the part `robot`: `web/data/robot.gz` |
+| On the page | `web/robot.js`, `web/drive.js` | the robot you see, keys and touch, replay, what it sees; `web/drive.js` holds the light simulator, with no drawing, so that Node can test it |
+
+**Angles** go from east to south, in radians. **A driver** is called every 0.2 s with a `drive.State` and returns metres a second and radians a second.
+It may use `x, z, turn, v, w, asked, rolled, pitch, roll, line, delivery.route` and what `sight` lets it see of `world`. It may not read `season`: a real robot does not know the grip.
+
+**The light simulator** moves one robot for 0.2 s in 4 equal parts, in Python (numba) and JavaScript alike, and a test compares the two on the same numbers:
+command limited as in `drive.py` (1.5 m/s2 faster, 3 slower, 6 rad/s2 turning); each of the six wheels pushes at most its own grip times its load in all directions together, and has its own drag; the slope pulls; a step higher than it can climb stops it; what is `blocked` is a hit; leaning 30 degrees ahead or 19 sideways ends it. It must agree with `robot.py` on: the steepest slope it climbs (`grip - drag`), how far it slides, where it stops.
+
+**`robot.gz`**, facts: `sight` (the table), `brains` (name, practice, seed, layer sizes), `runs` (name, driver, season, case, depth, load, end, slides, seconds, start, goal, length), `trials` (rows of `data/pinned/trials.json`), `size` (numbers of `robot.py`). Arrays: `brain_<k>` f4, weights then biases, layer by layer; `path_<k>` f4 n x 7, as `Result.path`: x, z, height in metres above sea level, MuJoCo quaternion (w, x, y, z; x east, y north, z up), 5 rows a second.
+
+**Sight.** `sight.py` gives `condition(weather, dark, low_sun)` and, for it, metres to a person, a car and a curb, noise of the ground height, share missed, false alarms a minute, and the lidar's share of its range. `sky.js` `senses(state)` gives the same from `facts.sight`. Only the lidar share in rain and the 61 m ceiling have a source; the page must call the rest guesses.
 
 ## Links
 

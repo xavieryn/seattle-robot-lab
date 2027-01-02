@@ -2,6 +2,8 @@ This repository contains code copied or adapted from other projects.
 
 Elm Street Lab, https://github.com/jpig18/elm-street-lab
 Copied and adapted: common/shell.js (panel, buttons, sliders, legends) and common/page.css, now web/shell.js and web/page.css.
+Adapted: robot/src/robot.py and robot/src/drive.py with planner.py, now seattle/robot.py and seattle/drive.py;
+robot/src/env.py and train.py, now seattle/env.py and seattle/train.py; the runner for a trained network in robot/index.js, now in web/drive.js.
 
 MIT License
 

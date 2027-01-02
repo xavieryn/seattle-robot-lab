@@ -4,12 +4,12 @@ import { get } from './state.js';
 import { PRESETS, decode, encode, history, paths, season } from './session.js';
 import { daylight } from './sun.js';
 
-const SPEEDS = [[1, 'Real time'], [24, 'Day in 1 h'], [72, 'Day in 20 min'], [1440, 'Day in 1 min']], CAMERAS = [['orbit', 'Above'], ['top', 'Top'], ['walk', 'Walk'], ['robot', "Robot's eye"]];
+const SPEEDS = [[1, 'Real time'], [24, 'Day in 1 h'], [72, 'Day in 20 min'], [1440, 'Day in 1 min']], CAMERAS = [['orbit', 'Above'], ['top', 'Top'], ['walk', 'Walk'], ['robot', "Robot's eye"], ['chase', 'Follow']];
 const WEATHERS = [['clear', 'Clear'], ['overcast', 'Overcast'], ['rain', 'Rain'], ['fog', 'Fog'], ['snowfall', 'Snowfall'], ['changing', 'Changing']];
 export const time = h => { const m = Math.round(h * 60) % 1440; return `${String(m / 60 | 0).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`; };
-const KEYS = [['Space', 'stop or start the clock'], ['1 2 3 4', 'speed of the clock'], ['[ ]', 'an hour back or on'], ['C', 'next camera'], ['T', 'from the top'], ['R', 'view from above again'], ['W A S D, arrows', 'walk; drag to look'], ['B', 'place an obstacle'], ['X', 'take away'], ['Esc', 'put the tool down'], ['P', 'save a picture'], ['H', 'hide all controls'], ['Ctrl or Cmd Z', 'undo; with Shift, redo'], ['?', 'this list'], ['Later', 'F follow the robot, N person, V car']];
+const KEYS = [['Space', 'stop or start the clock'], ['1 2 3 4', 'speed of the clock'], ['[ ]', 'an hour back or on'], ['C', 'next camera'], ['T', 'from the top'], ['R', 'view from above again'], ['W A S D, arrows', 'walk; drag to look'], ['B', 'place an obstacle'], ['X', 'take away'], ['Esc', 'put the tool down'], ['P', 'save a picture'], ['H', 'hide all controls'], ['Ctrl or Cmd Z', 'undo; with Shift, redo'], ['?', 'this list'], ['F', 'follow the robot; then W A S D or arrows drive it'], ['Later', 'N person, V car']];
 
-export function controls({ ui, state, apply, act, photo, view, map }) {
+export function controls({ ui, state, apply, act, photo, view, map, robot }) {
   const past = history(), fresh = []; let speed = state.clockSpeed || 72, tool = null, held = null;
   // A change by the visitor: kept for undo
   function commit(asked, held) {
@@ -42,17 +42,16 @@ export function controls({ ui, state, apply, act, photo, view, map }) {
     else { const all = [['placed.start', start], ['placed.goal', goal], ...obstacles.map((o, k) => [k, o])].filter(q => q[1]).map(([k, q]) => [k, Math.hypot(q[0] - p[0], q[1] - p[1])]).sort((a, b) => a[1] - b[1])[0]; if (all?.[1] < 1.5) commit(typeof all[0] === 'number' ? { 'placed.obstacles': obstacles.filter((_, k) => k !== all[0]) } : { [all[0]]: null }); }
     return true;
   }
-  const go = button('Go', 'The robot comes in the next part', null, { disabled: true }); go.append(make('em', { textContent: 'coming' }));
 
   const undo = button('Undo', 'Undo (Ctrl or Cmd Z)', () => { const c = past.undo(); if (c) apply(c); }), redo = button('Redo', 'Redo (Shift and Ctrl or Cmd Z)', () => { const c = past.redo(); if (c) apply(c); }), reset = button('Reset', 'All settings as at the start; undo brings them back', () => { const all = {}; for (const [k, v] of Object.entries(decode(encode(state)).changes)) all[k] = get(view.first, k); commit(all); });
   fresh.push(() => { undo.disabled = !past.can.undo; redo.disabled = !past.can.redo; });
 
   // On a phone the second line is one of three groups
-  const TABS = [['weather', 'Weather'], ['view', 'View'], ['places', 'Delivery']], on = (tab, e) => { e.dataset.tab = tab; return e; }, tabs = make('div', { id: 'tabs', className: 'row' }, ...TABS.map(([k, text]) => button(text, `Show: ${text}`, () => open(k))));
+  const TABS = [['weather', 'Weather'], ['view', 'View'], ['places', 'Delivery'], ['robot', 'Robot']], on = (tab, e) => { e.dataset.tab = tab; return e; }, tabs = make('div', { id: 'tabs', className: 'row' }, ...TABS.map(([k, text]) => button(text, `Show: ${text}`, () => open(k))));
   function open(k) { bar.dataset.open = k; TABS.forEach(([name], i) => tabs.children[i].setAttribute('aria-pressed', String(name === k))); }
   const bar = make('div', { id: 'bar' }, make('div', { className: 'line time' }, play, clock, scrub, pick('Speed of the clock', SPEEDS, () => String(state.clockSpeed || speed), v => { speed = +v; apply({ clockSpeed: speed }); })),
     tabs, make('div', { className: 'line' }, on('weather', row('Season', [['summer', 'Summer'], ['winter', 'Winter']], () => state.season, v => commit(season(v)))), on('weather', pick('Weather', WEATHERS, () => state.changingWeather ? 'changing' : state.weather, v => commit(v === 'changing' ? { changingWeather: true } : { weather: v, changingWeather: false }))), on('weather', snow),
-      on('view', row('Camera', CAMERAS, () => state.camera, v => apply({ camera: v }))), on('places', make('div', { className: 'row' }, ...Object.values(tools), go)), on('places', make('div', { className: 'row' }, undo, redo, reset))));
+      on('view', row('Camera', CAMERAS, () => state.camera, v => apply({ camera: v }))), on('places', make('div', { className: 'row' }, ...Object.values(tools))), on('robot', robot), on('places', make('div', { className: 'row' }, undo, redo, reset))));
   open('weather');
 
   // Top: scenes, link, picture, keys
@@ -72,7 +71,7 @@ export function controls({ ui, state, apply, act, photo, view, map }) {
   }
 
   // One list for keys; nothing happens while someone types or moves a slider with the keyboard
-  const next = by => { commit({ hour: ((state.hour + by) % 24 + 24) % 24 }); }, actions = { Space: run, KeyC: () => apply({ camera: CAMERAS[(CAMERAS.findIndex(c => c[0] === state.camera) + 1) % CAMERAS.length][0] }), KeyT: () => apply({ camera: 'top' }), KeyR: () => view.reset(), KeyP: photo, KeyH: () => document.body.classList.toggle('bare'), KeyB: () => take('obstacle'), KeyX: () => take('erase'), Escape: () => { help.hidden = true; if (tool) take(tool); }, BracketLeft: () => next(-1), BracketRight: () => next(1), Slash: ask, ...Object.fromEntries(SPEEDS.map(([v], k) => [`Digit${k + 1}`, () => { speed = v; apply({ clockSpeed: v }); }])) };
+  const next = by => { commit({ hour: ((state.hour + by) % 24 + 24) % 24 }); }, actions = { Space: run, KeyC: () => apply({ camera: CAMERAS[(CAMERAS.findIndex(c => c[0] === state.camera) + 1) % CAMERAS.length][0] }), KeyT: () => apply({ camera: 'top' }), KeyF: () => apply({ camera: 'chase' }), KeyR: () => view.reset(), KeyP: photo, KeyH: () => document.body.classList.toggle('bare'), KeyB: () => take('obstacle'), KeyX: () => take('erase'), Escape: () => { help.hidden = true; if (tool) take(tool); }, BracketLeft: () => next(-1), BracketRight: () => next(1), Slash: ask, ...Object.fromEntries(SPEEDS.map(([v], k) => [`Digit${k + 1}`, () => { speed = v; apply({ clockSpeed: v }); }])) };
   addEventListener('keydown', e => {
     if (/^(INPUT|SELECT|TEXTAREA)$/.test(e.target.tagName)) return; const mod = e.ctrlKey || e.metaKey;
     if (mod && e.code === 'KeyZ') { e.preventDefault(); (e.shiftKey ? redo : undo).click(); return; } if (mod || e.altKey || e.repeat && !e.code.startsWith('Bracket')) return;
