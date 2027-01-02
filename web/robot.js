@@ -6,7 +6,7 @@ import { SIGHT, around, beside, between, brain, chart, clearance, climbs, follow
 const { min, max, abs, hypot, cos, sin, atan2, PI } = Math, clamp = (v, a, b) => max(a, min(b, v)), ease = (a, b, x) => { const t = clamp((x - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); };
 const SUNSET = sin(-.833 * PI / 180), LOW = sin(12 * PI / 180), INTO = .6; // the almanac's sunset; a sun below 12 degrees blinds the cameras within 0.6 rad of it: both guesses
 const TINT = { curb: '#14a06a', person: '#1f6bff', car: '#8a55e0', laser: '#59636e', path: '#1f6bff', goal: '#1f6bff' };
-const SAID = { arrived: 'Arrived', hit: 'Hit something', stuck: 'Stuck', tipped: 'Tipped over', late: 'Ran out of time', left_sidewalk: 'Left the sidewalk', no_route: 'No way there' };
+const SAID = { arrived: 'Arrived', hit: 'Hit something', stuck: 'Stuck', tipped: 'Tipped over', late: 'Ran out of time', left_path: 'Left the path', no_route: 'No way there' };
 const LIGHT = 'Light simulation, not the physics test.', SPOT = [176.5, 104]; // near the corner of Warren and Ward
 const KEYS = { KeyW: [1, 0], ArrowUp: [1, 0], KeyS: [-1, 0], ArrowDown: [-1, 0], KeyA: [0, -1], ArrowLeft: [0, -1], KeyD: [0, 1], ArrowRight: [0, 1] };
 const SPEEDS = [[1, '1x'], [2, '2x'], [4, '4x'], [8, '8x']];
@@ -49,7 +49,7 @@ function shapes(THREE, size) {
 
 // host: main and card, the places for its buttons; more, the long panel; commit(changes); person, for the map
 export function robot(world, host) {
-  const { THREE, scene, camera, renderer, state, meta, redraw, put, over, up, at, inside, snowAt, S, mid, n, cell, x0, z0 } = world, edge = [x0 - cell / 2, z0 - cell / 2], BUILDING = 6, ROAD = 0;
+  const { THREE, scene, camera, renderer, state, meta, redraw, put, over, up, at, inside, snowAt, S, mid, n, cell, x0, z0 } = world, edge = [x0 - cell / 2, z0 - cell / 2], BUILDING = 6, ROAD = 0, SIDEWALK = 2, RAMP = 3;
   let SIZE = { length: .7, width: .57, height: .57, wheel: .12, tread: .09, axles: [.25, 0, -.25], track: .24, clearance: .06, empty: 38, loads: [0, 3.5, 10], faster: 1.5, slower: 3, turning: 6, speeds: [-.5, 1.5], spin: 1.5, goal: .5, look: .2, legal: 1.5 }; // until robot.gz says it; the test compares the two
   const on = () => state.robot, here = () => on().mode !== 'off' || state.camera === 'chase', rides = () => here() && (state.camera === 'chase' || state.camera === 'robot'), steered = () => on().mode === 'drive' || on().mode === 'off' && here();
 
@@ -121,7 +121,7 @@ export function robot(world, host) {
   function look(x, z) {
     const eye = state.camera === 'robot'; line.visible = !eye && !!(way || run); ring.visible = !eye && !!(way || run); // its own camera sees none of our drawings
     fan.visible = !eye && here() && on().sees !== 'off' && !!SIGHT.table; if (!fan.visible) return; const sun = world.sun.direction, glare = sun.y > 0 && sun.y < LOW, usual = sees(), blind = glare ? sees(true) : usual, key = [x.toFixed(1), z.toFixed(1), JSON.stringify(usual), glare, glare && atan2(sun.z, sun.x).toFixed(2), state.season, world.deep()].join(); if (key === fanFor) return; fanFor = key;
-    const ceiling = SIGHT.table.ceiling_m, all = s => [s.person, s.car, s.curb, ceiling * s.lidar], a = all(usual), b = all(blind), most = max(...a) + .5, toSun = atan2(sun.z, sun.x), g = fan.geometry.attributes, ends = Float32Array.from({ length: RAYS }, (_, r) => { const t = r / RAYS * 2 * PI, c = cos(t), q = sin(t); let d = .5; while (d < most && inside([x + d * c, z + d * q]) && S[at(x + d * c, z + d * q)] !== BUILDING) d += .2; return d; }); let k = 0;
+    const all = s => [s.person, s.car, s.curb, s.lidar], a = all(usual), b = all(blind), most = max(...a) + .5, toSun = atan2(sun.z, sun.x), g = fan.geometry.attributes, ends = Float32Array.from({ length: RAYS }, (_, r) => { const t = r / RAYS * 2 * PI, c = cos(t), q = sin(t); let d = .5; while (d < most && inside([x + d * c, z + d * q]) && S[at(x + d * c, z + d * q)] !== BUILDING) d += .2; return d; }); let k = 0;
     for (let r = 0; r <= RAYS; r++) { const t = r / RAYS * 2 * PI, c = cos(t), q = sin(t), e = ends[r % RAYS], into = glare ? ease(INTO + .12, INTO - .12, abs(around(t - toSun))) : 0, s = a.map((v, i) => v + (b[i] - v) * into); for (let j = 0; j <= RINGS; j++, k++) { const d = .38 + (most - .38) * (j / RINGS) ** 1.5, u = x + d * c, v = z + d * q; g.position.setXYZ(k, u - mid[0], (inside([u, v]) ? over(u, v) : over(clamp(u, x0, x0 + n * cell), clamp(v, z0, z0 + n * cell))) + .035, v - mid[1]); g.sees.setXYZW(k, ...s); g.far.setXY(k, d, e); } }
     for (const name of ['position', 'sees', 'far']) g[name].needsUpdate = true;
   }
@@ -163,12 +163,13 @@ export function robot(world, host) {
   // One step of 0.05 s, and what came of it every 0.2 s
   function step() {
     if (tick_++ % 4 === 0) {
-      if (judge && !ended) { const end = judge.look(s, offRoad()); if (end) { ended = end; command = [0, 0]; } else command = act(s); } else command = judge ? [0, 0] : hand();
+      if (judge && !ended) { const end = judge.look(s, offRoad(), onPath()); if (end) { ended = end; command = [0, 0]; } else command = act(s); } else command = judge ? [0, 0] : hand();
     }
     s.said = command; was = { ...s }; part(s, ...command, land, SIZE, on().payload); if (!command[0] && !command[1] && !s.asked && !s.slips && hypot(s.east, s.south) < .05) Object.assign(s, { x: was.x, z: was.z, turn: was.turn, east: 0, south: 0, spun: 0, rolled: 0 }); // told to stand: its wheels lock, as in robot.py
     edgeMet = !inside([s.x - .4, s.z - .4]) || !inside([s.x + .4, s.z + .4]); if ((s.hit || edgeMet) && !judge) Object.assign(s, { x: was.x, z: was.z, turn: was.turn, east: 0, south: 0, spun: 0 }); // by hand it stops there and may back away
     const d = hypot(s.x - was.x, s.z - was.z); gone += d; if (!trail.last || gone - trail.last.far > GAP) press(s.x, s.z, s.turn, gone);
   }
+  const onPath = () => [SIDEWALK, RAMP].includes(S[at(s.x, s.z)]) || beside(map.legal, s.x, s.z) <= SIZE.legal;
   const offRoad = () => { const c = cos(s.turn), q = sin(s.turn); for (const a of SIZE.axles) for (const b of [-SIZE.track, SIZE.track]) if (S[at(s.x + a * c - b * q, s.z + a * q + b * c)] !== ROAD) return false; return beside(map.legal, s.x, s.z) > SIZE.legal; };
 
   // The picture
@@ -242,7 +243,7 @@ export function robot(world, host) {
   const named = f => f.season === 'winter' ? `Winter, ${f.case === 'normal' ? 'normal' : f.case} grip, ${+(f.depth * 100).toFixed(1)} cm of snow` : 'Summer';
   function list() { const { runs, brains, trials } = file.facts, groups = new Map(); runs.forEach((f, k) => { const g = named(f); if (!groups.has(g)) groups.set(g, make('optgroup', { label: g })); groups.get(g).append(make('option', { value: k, textContent: `${f.name}, ${f.length.toFixed(0)} m${f.driver === 'map' ? '' : `, ${f.driver}`}: ${SAID[f.end].toLowerCase()}` })); }); pick.replaceChildren(...groups.values()); if (!runs.length) pick.append(make('option', { textContent: 'No runs yet' })); pick.disabled = !runs.length;
     who.replaceChildren(make('option', { value: 'map', textContent: 'Driver: follows the map' }), ...brains.map(q => make('option', { value: q.name, textContent: `Driver: trained in ${q.practice}, ${q.seed}` })));
-    if (host.more) { const heads = trials.length ? Object.keys(trials[0]).filter(k => typeof trials[0][k] !== 'object') : []; host.more.append(make('details', {}, make('summary', { textContent: 'Tests of the robot, in physics' }), trials.length ? make('table', {}, make('tr', {}, ...heads.map(k => make('th', { textContent: k.replace(/_/g, ' ') }))), ...trials.map(r => make('tr', {}, ...heads.map(k => make('td', { textContent: typeof r[k] === 'number' ? +r[k].toFixed(2) : r[k] }))))) : make('p', { textContent: 'No runs yet.' }))); } }
+    if (host.more) { const heads = trials.length ? Object.keys(trials[0]).filter(k => typeof trials[0][k] !== 'object') : []; host.more.append(make('details', {}, make('summary', { textContent: 'Tests of the robot, in physics' }), make('p', { textContent: 'The same block it practised on, but each of the 100 deliveries uses a stretch of Ward Street where no driver had practised. "Can be done": how many routes any driver could follow on that snow. Every driver gets the same route, so how many arrive says more about the route than about the driver.' }), trials.length ? make('table', {}, make('tr', {}, ...heads.map(k => make('th', { textContent: k.replace(/_/g, ' ') }))), ...trials.map(r => make('tr', {}, ...heads.map(k => make('td', { textContent: typeof r[k] === 'number' ? +r[k].toFixed(2) : r[k] }))))) : make('p', { textContent: 'No runs yet.' }))); } }
   function tell() {
     const { mode } = on(); box.hidden = !here(); pad.hidden = !(here() && steered() && state.camera !== 'walk' && (world.phone || matchMedia('(pointer: coarse)').matches)); document.body.classList.toggle('drives', rides()); for (const [k, b] of Object.entries(buttons)) b.setAttribute('aria-pressed', String(k === 'sees' ? on().sees !== 'off' : k === mode)); if (box.hidden) return; if (!file) { put2(title, 'Robot'); put2(status, 'Loading the robot…'); return; }
     player.hidden = mode !== 'replay'; who.hidden = mode !== 'go' || !file.facts.brains.length; if (who.value !== on().driver) who.value = on().driver; put2(title, mode === 'replay' ? 'Robot: recorded run' : mode === 'go' ? 'Robot: on its way' : 'Robot: you drive'); put2(label, mode === 'replay' ? 'Driven in the physics program, and only shown here.' : LIGHT); figures.hidden = false;
@@ -250,8 +251,8 @@ export function robot(world, host) {
       put2(status, `${named(f)}. ${done ? `${SAID[f.end]} after ${f.seconds.toFixed(0)} s` : `Ends: ${SAID[f.end].toLowerCase()}`}. ${f.slides ? `${f.slides} ${f.slides === 1 ? 'slide' : 'slides'} of over half a metre.` : 'No slides.'}${fits(f) ? '' : ' The settings of the page are now others than in this run.'}`);
     } else if (mode === 'replay') { figures.hidden = true; put2(status, ended ?? 'No runs yet.'); put2(play, 'Play'); put2(clock, ''); }
     else { const v = hypot(s.east, s.south); [`${v.toFixed(1)} m/s`, pc(hypot(s.up, s.over)), s.grip.toFixed(2), `${s.slips} of 6`].forEach((t, k) => put2(cells[k], t)); put2(status, why(v)); }
-    const k = on().sees !== 'off' && sees(), key = k ? JSON.stringify(k) : ''; if (eyes.dataset.key !== key) { eyes.dataset.key = key; eyes.replaceChildren(...(k ? [[TINT.person, `person ${k.person} m`], [TINT.car, `car ${k.car} m`], [TINT.curb, `curb ${k.curb} m`], [TINT.laser, `laser ${(SIGHT.table.ceiling_m * k.lidar).toFixed(0)} m`]].map(([c, t]) => { const i = make('i'); i.style.background = c; return make('span', {}, i, t); }) : []));
-      eyesNote.textContent = k ? `${k.names.join(' and ').replace(/^./, c => c.toUpperCase())}. How far it makes things out is a guess. Only two numbers have a source: no more than ${SIGHT.table.ceiling_m} m, and what rain takes from the laser. Here only houses block the view.` : ''; }
+    const k = on().sees !== 'off' && sees(), key = k ? JSON.stringify(k) : ''; if (eyes.dataset.key !== key) { eyes.dataset.key = key; eyes.replaceChildren(...(k ? [[TINT.person, `person ${k.person} m`], [TINT.car, `car ${k.car} m`], [TINT.curb, `curb ${k.curb} m`], [TINT.laser, `laser ${k.lidar.toFixed(1)} m`]].map(([c, t]) => { const i = make('i'); i.style.background = c; return make('span', {}, i, t); }) : []));
+      eyesNote.textContent = k ? `${k.names.join(' and ').replace(/^./, c => c.toUpperCase())}. How far it makes things out is a guess. Only two numbers have a source: no more than ${SIGHT.table.ceiling_m} m, and what rain takes from the laser. So far a trained driver uses the curb distance, the noise, the share missed and the laser, and the one that follows the map uses none: people and cars are not there yet, so at night only how it sees the ground changes. Here only houses block the view.` : ''; }
   }
   function why(v) {
     if (ended) return ended === 'arrived' ? `Arrived after ${judge.seconds.toFixed(0)} s.` : ended === 'hit' ? 'Stopped: it touched a wall, a tree or a box.' : ended === 'stuck' ? `Stuck: 15 s without getting on. ${s.step ? 'A step is too high for it.' : 'Its wheels find too little grip.'}` : SAID[ended] ? `${SAID[ended]}.` : ended;

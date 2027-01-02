@@ -7,7 +7,11 @@
 "runs of 100": 1,
 "arrived": "100",
 "can be done": "100",
-"metres slid": "34.3"
+"arrived of those": "100",
+"metres slid on those": "30.7",
+"seconds": "106.5",
+"stops": "1",
+"touched a wall": "0"
 },
 {
 "driver": "learned in both seasons",
@@ -17,7 +21,11 @@
 "runs of 100": 3,
 "arrived": "100 (99 to 100)",
 "can be done": "100",
-"metres slid": "11.9"
+"arrived of those": "100",
+"metres slid on those": "9.1",
+"seconds": "103.4",
+"stops": "0",
+"touched a wall": "0"
 },
 {
 "driver": "learned in summer",
@@ -25,9 +33,13 @@
 "snow": "",
 "different": "",
 "runs of 100": 3,
-"arrived": "100 (100 to 100)",
+"arrived": "100 (99 to 100)",
 "can be done": "100",
-"metres slid": "17.3"
+"arrived of those": "100",
+"metres slid on those": "13.7",
+"seconds": "102.6",
+"stops": "0",
+"touched a wall": "0"
 },
 {
 "driver": "learned in winter",
@@ -37,7 +49,11 @@
 "runs of 100": 3,
 "arrived": "100 (99 to 100)",
 "can be done": "100",
-"metres slid": "13.3"
+"arrived of those": "100",
+"metres slid on those": "10.1",
+"seconds": "103.4",
+"stops": "0",
+"touched a wall": "0"
 },
 {
 "driver": "follows the map",
@@ -45,9 +61,13 @@
 "snow": "2 cm, normal",
 "different": "",
 "runs of 100": 1,
-"arrived": "64",
-"can be done": "65",
-"metres slid": "287.6"
+"arrived": "47",
+"can be done": "47",
+"arrived of those": "47",
+"metres slid on those": "33.8",
+"seconds": "106.8",
+"stops": "57",
+"touched a wall": "0"
 },
 {
 "driver": "learned in both seasons",
@@ -55,9 +75,13 @@
 "snow": "2 cm, normal",
 "different": "",
 "runs of 100": 3,
-"arrived": "64 (63 to 64)",
-"can be done": "65",
-"metres slid": "112.1"
+"arrived": "45 (43 to 45)",
+"can be done": "47",
+"arrived of those": "45",
+"metres slid on those": "10.2",
+"seconds": "103",
+"stops": "72",
+"touched a wall": "0"
 },
 {
 "driver": "learned in summer",
@@ -65,9 +89,13 @@
 "snow": "2 cm, normal",
 "different": "",
 "runs of 100": 3,
-"arrived": "61 (60 to 63)",
-"can be done": "65",
-"metres slid": "312.2"
+"arrived": "42 (41 to 44)",
+"can be done": "47",
+"arrived of those": "42",
+"metres slid on those": "17.6",
+"seconds": "101.8",
+"stops": "43",
+"touched a wall": "0"
 },
 {
 "driver": "learned in winter",
@@ -75,9 +103,13 @@
 "snow": "2 cm, normal",
 "different": "",
 "runs of 100": 3,
-"arrived": "62 (61 to 63)",
-"can be done": "65",
-"metres slid": "131.5"
+"arrived": "45 (41 to 45)",
+"can be done": "47",
+"arrived of those": "45",
+"metres slid on those": "11.3",
+"seconds": "102.8",
+"stops": "54",
+"touched a wall": "0"
 },
 {
 "driver": "follows the map",
@@ -85,9 +117,13 @@
 "snow": "5 cm, normal",
 "different": "",
 "runs of 100": 1,
-"arrived": "29",
-"can be done": "49",
-"metres slid": "127.2"
+"arrived": "12",
+"can be done": "39",
+"arrived of those": "12",
+"metres slid on those": "6.4",
+"seconds": "74.4",
+"stops": "129",
+"touched a wall": "0"
 },
 {
 "driver": "learned in both seasons",
@@ -95,9 +131,13 @@
 "snow": "5 cm, normal",
 "different": "",
 "runs of 100": 3,
-"arrived": "29 (26 to 30)",
-"can be done": "49",
-"metres slid": "116"
+"arrived": "12 (11 to 15)",
+"can be done": "39",
+"arrived of those": "12",
+"metres slid on those": "2.4",
+"seconds": "85.7",
+"stops": "116",
+"touched a wall": "0"
 },
 {
 "driver": "learned in summer",
@@ -105,9 +145,13 @@
 "snow": "5 cm, normal",
 "different": "",
 "runs of 100": 3,
-"arrived": "27 (27 to 31)",
-"can be done": "49",
-"metres slid": "217"
+"arrived": "13 (11 to 14)",
+"can be done": "39",
+"arrived of those": "13",
+"metres slid on those": "6.4",
+"seconds": "77.4",
+"stops": "93",
+"touched a wall": "0"
 },
 {
 "driver": "learned in winter",
@@ -115,9 +159,13 @@
 "snow": "5 cm, normal",
 "different": "",
 "runs of 100": 3,
-"arrived": "27 (27 to 30)",
-"can be done": "49",
-"metres slid": "109.6"
+"arrived": "14 (14 to 15)",
+"can be done": "39",
+"arrived of those": "14",
+"metres slid on those": "3.2",
+"seconds": "86.5",
+"stops": "97",
+"touched a wall": "0"
 },
 {
 "driver": "follows the map",
@@ -125,9 +173,13 @@
 "snow": "2 cm, low",
 "different": "",
 "runs of 100": 1,
-"arrived": "42",
-"can be done": "56",
-"metres slid": "374"
+"arrived": "6",
+"can be done": "41",
+"arrived of those": "6",
+"metres slid on those": "9.6",
+"seconds": "109.7",
+"stops": "115",
+"touched a wall": "0"
 },
 {
 "driver": "follows the map",
@@ -137,7 +189,11 @@
 "runs of 100": 1,
 "arrived": "100",
 "can be done": "100",
-"metres slid": "41.2"
+"arrived of those": "100",
+"metres slid on those": "37.3",
+"seconds": "106.2",
+"stops": "0",
+"touched a wall": "0"
 },
 {
 "driver": "follows the map",
@@ -145,9 +201,13 @@
 "snow": "1 cm, normal",
 "different": "",
 "runs of 100": 1,
-"arrived": "64",
-"can be done": "65",
-"metres slid": "287.1"
+"arrived": "47",
+"can be done": "47",
+"arrived of those": "47",
+"metres slid on those": "33.4",
+"seconds": "106.8",
+"stops": "56",
+"touched a wall": "0"
 },
 {
 "driver": "follows the map",
@@ -155,9 +215,13 @@
 "snow": "3 cm, normal",
 "different": "",
 "runs of 100": 1,
-"arrived": "63",
-"can be done": "65",
-"metres slid": "276.2"
+"arrived": "47",
+"can be done": "47",
+"arrived of those": "47",
+"metres slid on those": "28.2",
+"seconds": "107",
+"stops": "58",
+"touched a wall": "0"
 },
 {
 "driver": "follows the map",
@@ -165,9 +229,13 @@
 "snow": "8 cm, normal",
 "different": "",
 "runs of 100": 1,
-"arrived": "11",
-"can be done": "15",
-"metres slid": "184.7"
+"arrived": "1",
+"can be done": "4",
+"arrived of those": "1",
+"metres slid on those": "0.8",
+"seconds": "28.4",
+"stops": "77",
+"touched a wall": "0"
 },
 {
 "driver": "follows the map",
@@ -175,9 +243,13 @@
 "snow": "10 cm, normal",
 "different": "",
 "runs of 100": 1,
-"arrived": "5",
-"can be done": "7",
-"metres slid": "232.1"
+"arrived": "1",
+"can be done": "1",
+"arrived of those": "1",
+"metres slid on those": "0.1",
+"seconds": "28.4",
+"stops": "50",
+"touched a wall": "0"
 },
 {
 "driver": "follows the map",
@@ -185,9 +257,13 @@
 "snow": "2 cm, normal",
 "different": "another draw of the winter",
 "runs of 100": 5,
-"arrived": "66 (56 to 79)",
-"can be done": "69",
-"metres slid": "207.9"
+"arrived": "47 (41 to 79)",
+"can be done": "48",
+"arrived of those": "47",
+"metres slid on those": "42.7",
+"seconds": "107.4",
+"stops": "58",
+"touched a wall": "0"
 },
 {
 "driver": "follows the map",
@@ -197,7 +273,11 @@
 "runs of 100": 1,
 "arrived": "100",
 "can be done": "100",
-"metres slid": "31.7"
+"arrived of those": "100",
+"metres slid on those": "27.6",
+"seconds": "106.7",
+"stops": "0",
+"touched a wall": "0"
 },
 {
 "driver": "follows the map",
@@ -205,9 +285,13 @@
 "snow": "2 cm, normal",
 "different": "full load",
 "runs of 100": 1,
-"arrived": "64",
-"can be done": "65",
-"metres slid": "288.7"
+"arrived": "47",
+"can be done": "47",
+"arrived of those": "47",
+"metres slid on those": "31.5",
+"seconds": "106.8",
+"stops": "58",
+"touched a wall": "0"
 },
 {
 "driver": "follows the map",
@@ -217,7 +301,11 @@
 "runs of 100": 1,
 "arrived": "100",
 "can be done": "100",
-"metres slid": "33.7"
+"arrived of those": "100",
+"metres slid on those": "29.5",
+"seconds": "106.5",
+"stops": "0",
+"touched a wall": "0"
 },
 {
 "driver": "follows the map",
@@ -225,9 +313,13 @@
 "snow": "2 cm, normal",
 "different": "meal",
 "runs of 100": 1,
-"arrived": "64",
-"can be done": "65",
-"metres slid": "288.3"
+"arrived": "47",
+"can be done": "47",
+"arrived of those": "47",
+"metres slid on those": "33.2",
+"seconds": "107",
+"stops": "57",
+"touched a wall": "0"
 },
 {
 "driver": "follows the map",
@@ -235,9 +327,13 @@
 "snow": "",
 "different": "weak motors",
 "runs of 100": 1,
-"arrived": "27",
+"arrived": "29",
 "can be done": "100",
-"metres slid": "183"
+"arrived of those": "29",
+"metres slid on those": "30.9",
+"seconds": "124",
+"stops": "50",
+"touched a wall": "0"
 },
 {
 "driver": "follows the map",
@@ -245,9 +341,13 @@
 "snow": "2 cm, normal",
 "different": "weak motors",
 "runs of 100": 1,
-"arrived": "64",
-"can be done": "65",
-"metres slid": "280.2"
+"arrived": "45",
+"can be done": "47",
+"arrived of those": "45",
+"metres slid on those": "29.2",
+"seconds": "107.2",
+"stops": "58",
+"touched a wall": "0"
 },
 {
 "driver": "follows the map",
@@ -257,7 +357,11 @@
 "runs of 100": 1,
 "arrived": "100",
 "can be done": "100",
-"metres slid": "39.5"
+"arrived of those": "100",
+"metres slid on those": "33.9",
+"seconds": "106.2",
+"stops": "0",
+"touched a wall": "0"
 },
 {
 "driver": "follows the map",
@@ -265,9 +369,13 @@
 "snow": "2 cm, normal",
 "different": "strong motors",
 "runs of 100": 1,
-"arrived": "64",
-"can be done": "65",
-"metres slid": "294.8"
+"arrived": "47",
+"can be done": "47",
+"arrived of those": "47",
+"metres slid on those": "29.3",
+"seconds": "106.4",
+"stops": "58",
+"touched a wall": "0"
 },
 {
 "driver": "follows the map",
@@ -277,7 +385,11 @@
 "runs of 100": 1,
 "arrived": "100",
 "can be done": "100",
-"metres slid": "36.1"
+"arrived of those": "100",
+"metres slid on those": "32",
+"seconds": "106.4",
+"stops": "0",
+"touched a wall": "0"
 },
 {
 "driver": "follows the map",
@@ -285,9 +397,13 @@
 "snow": "2 cm, normal",
 "different": "curbs 5cm higher",
 "runs of 100": 1,
-"arrived": "64",
-"can be done": "65",
-"metres slid": "289"
+"arrived": "47",
+"can be done": "47",
+"arrived of those": "47",
+"metres slid on those": "34.7",
+"seconds": "106.8",
+"stops": "55",
+"touched a wall": "0"
 },
 {
 "driver": "follows the map",
@@ -297,7 +413,11 @@
 "runs of 100": 1,
 "arrived": "100",
 "can be done": "100",
-"metres slid": "33.6"
+"arrived of those": "100",
+"metres slid on those": "30.1",
+"seconds": "106.5",
+"stops": "1",
+"touched a wall": "0"
 },
 {
 "driver": "follows the map",
@@ -305,9 +425,13 @@
 "snow": "2 cm, normal",
 "different": "curbs 5cm lower",
 "runs of 100": 1,
-"arrived": "64",
-"can be done": "65",
-"metres slid": "282.3"
+"arrived": "47",
+"can be done": "47",
+"arrived of those": "47",
+"metres slid on those": "32.7",
+"seconds": "107",
+"stops": "54",
+"touched a wall": "0"
 },
 {
 "driver": "follows the map",
@@ -317,7 +441,11 @@
 "runs of 100": 1,
 "arrived": "100",
 "can be done": "100",
-"metres slid": "34.3"
+"arrived of those": "100",
+"metres slid on those": "30.7",
+"seconds": "106.5",
+"stops": "1",
+"touched a wall": "0"
 },
 {
 "driver": "follows the map",
@@ -325,9 +453,13 @@
 "snow": "2 cm, normal",
 "different": "any corner",
 "runs of 100": 1,
-"arrived": "64",
-"can be done": "65",
-"metres slid": "287.6"
+"arrived": "47",
+"can be done": "47",
+"arrived of those": "47",
+"metres slid on those": "33.8",
+"seconds": "106.8",
+"stops": "57",
+"touched a wall": "0"
 },
 {
 "driver": "follows the map",
@@ -337,7 +469,11 @@
 "runs of 100": 1,
 "arrived": "100",
 "can be done": "100",
-"metres slid": "34.3"
+"arrived of those": "100",
+"metres slid on those": "30.7",
+"seconds": "106.5",
+"stops": "1",
+"touched a wall": "0"
 },
 {
 "driver": "follows the map",
@@ -345,9 +481,13 @@
 "snow": "2 cm, normal",
 "different": "two unsure ramps closed",
 "runs of 100": 1,
-"arrived": "64",
-"can be done": "65",
-"metres slid": "287.6"
+"arrived": "47",
+"can be done": "47",
+"arrived of those": "47",
+"metres slid on those": "33.8",
+"seconds": "106.8",
+"stops": "57",
+"touched a wall": "0"
 },
 {
 "driver": "learned in both seasons",
@@ -357,7 +497,11 @@
 "runs of 100": 3,
 "arrived": "100 (100 to 100)",
 "can be done": "100",
-"metres slid": "12.1"
+"arrived of those": "100",
+"metres slid on those": "9.5",
+"seconds": "103.2",
+"stops": "0",
+"touched a wall": "0"
 },
 {
 "driver": "learned in both seasons",
@@ -367,6 +511,10 @@
 "runs of 100": 3,
 "arrived": "100 (100 to 100)",
 "can be done": "100",
-"metres slid": "12.1"
+"arrived of those": "100",
+"metres slid on those": "9.7",
+"seconds": "103.1",
+"stops": "0",
+"touched a wall": "0"
 }
 ]

@@ -1,29 +1,35 @@
 """Deliveries on the block, driven in MuJoCo until the robot arrives or fails. Adapted from Elm Street Lab (MIT, see NOTICE), robot/src/drive.py and planner.py.
 
-How a delivery ends was decided before any result was seen:
-  arrived         its middle is within 0.5 m of the goal
-  hit             its skin or a wheel touches a building or a trunk
-  stuck           it has not moved 0.5 m in 15 seconds
-  tipped          it leans more than 45 degrees
-  left_sidewalk   all wheels are in the road, away from a crossing it may use
-  late            one minute, plus twice the time the route takes at 1 m/s
-  no_route        the map has no way there: not a failure of the robot
+How a delivery ends. If two are true in one look, the first of them counts:
+  hit         its skin or a wheel touches a building or a trunk
+  tipped      it leans more than 45 degrees: on its springs it falls from 36 to 40, so this is a robot already falling
+  arrived     its middle is within 0.5 m of the goal
+  left_path   all wheels are in the road, away from a crossing it may use; or its middle was off sidewalks, ramps and crossings for 2 seconds in a row
+  stuck       it has not moved 0.5 m in 15 seconds
+  late        one minute, plus twice the time the route takes at 1 m/s
+  no_route    the map has no way there: not a failure of the robot
+Two things changed after a first test, whose results were thrown away: the 2 seconds (a robot drove 25 s through yards) and that a crash at the goal is no arrival. The rest was decided before any result was seen.
 A slide is more than 0.5 m of motion that the wheels did not ask for. It does not end the delivery.
+
+The test keeps one street for itself (HELD): each of its deliveries uses it, and no practice delivery comes onto it.
 """
 import heapq
 from dataclasses import dataclass, field, replace
 from typing import NamedTuple
 
 import numpy as np
+import shapely
 from numba import njit
 from scipy.ndimage import distance_transform_edt, gaussian_filter1d, label
 
 from seattle import ground, robot, seasons
 from seattle.ground import BUILDING, CELL, RAMP, ROAD, SIDEWALK
 
-ENDS = "arrived", "hit", "stuck", "tipped", "late", "left_sidewalk", "no_route"
+ENDS = "arrived", "hit", "stuck", "tipped", "late", "left_path", "no_route"
 LENGTHS = 30, 200  # metres of route
 GOAL = 0.5  # metres
+OFF, TIPPED, WAITS = 2.0, 45, 15  # seconds off the path, degrees, and seconds on one spot, that end a delivery
+HELD, USES = 13416, 15.0  # the street of the test, WARD ST from 1ST AVE N to WARREN AVE N, by the city's number; metres on it that count as using it
 LOOK = 0.2  # seconds between two decisions
 FASTER, SLOWER, TURNING = 1.5, 3.0, 6.0  # m/s2 and rad/s2, how fast the command may change
 SPEEDS = -0.5, 1.5  # metres a second, backwards and the usual speed ahead
@@ -103,6 +109,7 @@ class Map:
                     self.legal |= near
                     lane = self._along(line, 2 * WIDE * CELL) & ~shut
                     cost[lane] = np.minimum(cost[lane], 1.5)
+        self.path = np.isin(g.S, [SIDEWALK, RAMP]) | self.legal
         m, n = (s // WIDE for s in cost.shape)
         self.cost = cost[:m * WIDE, :n * WIDE].reshape(m, WIDE, n, WIDE).max((1, 3))
 
@@ -191,8 +198,18 @@ def fronts(g, m):
     return sorted(set(out))
 
 
-def deliveries(g, blocked, n, seed, chart=None):
-    """`n` deliveries from the front of one building to the front of another. They do not know the season."""
+def along(g, line, street):
+    """Metres of a route that are nearer to this street than to any other."""
+    at = shapely.points(shapely.get_coordinates(shapely.segmentize(shapely.LineString(line), 0.5)))
+    keys = list(g.streets)
+    far = np.array([shapely.distance(g.streets[k], at) for k in keys])
+    return float((far.argmin(0) == keys.index(street)).mean() * length(line))
+
+
+def deliveries(g, blocked, n, seed, chart=None, street=None, on=True):
+    """`n` deliveries from the front of one building to the front of another. They do not know the season.
+
+    With a `street`, only those that use it, or if not `on`, only those that never come onto it."""
     m, rng, out = chart or Map(g, blocked), np.random.default_rng(seed), []
     doors = fronts(g, m)
     pairs = [(a, b) for a in doors for b in doors if a != b]
@@ -204,6 +221,8 @@ def deliveries(g, blocked, n, seed, chart=None):
             continue
         line = m.route(a, b)
         if line is None or not LENGTHS[0] <= length(line) <= LENGTHS[1]:
+            continue
+        if street is not None and not (along(g, line, street) > USES if on else along(g, line, street) < 0.5):
             continue
         out.append(Delivery(a, b, float(rng.uniform(-np.pi, np.pi)), tuple((round(float(x), 2), round(float(z), 2)) for x, z in line), length(line), int(rng.integers(1 << 31))))
     if len(out) < n:
@@ -280,6 +299,19 @@ def _ahead(m, d):
     return d.qvel[:2] @ flat, d.qvel[:2] @ (flat[1], -flat[0]), -(R @ d.qvel[3:6])[2], wheels.mean(), R
 
 
+def judge(far, hit, up, road, off, since):
+    """How it ends at this look, or None. `up`: cosine of its lean; `off`: seconds its middle has been off the path."""
+    if hit:
+        return "hit"
+    if up < np.cos(np.radians(TIPPED)):
+        return "tipped"
+    if far < GOAL:
+        return "arrived"
+    if road or off > OFF - LOOK / 2:
+        return "left_path"
+    return "stuck" if since > WAITS - LOOK / 2 else None
+
+
 def run(delivery, season_name, case="normal", world=None, act=None, load=0.0, depth=seasons.DEPTH, seed=seasons.SEED, torque=robot.TORQUE):
     """One delivery. `act` takes a State and gives metres and radians a second. Without one, the Follower drives."""
     line = world.map.route(delivery.start, delivery.goal)
@@ -295,25 +327,17 @@ def run(delivery, season_name, case="normal", world=None, act=None, load=0.0, de
     limit, steps = 60 + 2 * length(line), round(LOOK / robot.STEP)
     gv = gw = 0.0
     asked, path, end = (0.0, 0.0), [], "late"
-    anchor, since, slides, slid, now, calm, lean, hit = np.array(delivery.start), 0.0, 0, 0.0, 0.0, 0.0, 1.0, False
+    off, anchor, since, slides, slid, now, calm, lean, hit = 0.0, np.array(delivery.start), 0.0, 0, 0.0, 0.0, 0.0, 1.0, False
     for k in range(int(limit / LOOK)):
         x, z, turn, up = robot.pose(d)
         x, z = x + edge[0], z + edge[1]
         path.append((x, z, *d.qpos[2:7]))
         v, _, w, rolled, R = _ahead(m, d)
         lean = min(lean, up)
-        # How it stands now
-        if np.hypot(x - delivery.goal[0], z - delivery.goal[1]) < GOAL:
-            end = "arrived"
-        elif hit:
-            end = "hit"
-        elif up < np.cos(np.pi / 4):
-            end = "tipped"
-        elif _off(m, d, g, world.map.legal):
-            end = "left_sidewalk"
-        elif since >= 15:
-            end = "stuck"
-        if end != "late":
+        off = 0.0 if _at(world.map.path, x - edge[0], z - edge[1]) else off + LOOK
+        over = judge(np.hypot(x - delivery.goal[0], z - delivery.goal[1]), hit, up, _road(m, d, g, world.map.legal), off, since)
+        if over:
+            end = over
             break
         if np.hypot(x - anchor[0], z - anchor[1]) > 0.5:
             anchor, since = np.array([x, z]), 0.0
@@ -339,12 +363,20 @@ def run(delivery, season_name, case="normal", world=None, act=None, load=0.0, de
 
 
 def _unasked(along, across, rolled):
-    """Metres a second of its motion that the wheels did not ask for: sideways, or along beyond what they roll. Wheels that spin in place are no slide."""
+    """Metres a second of its motion that the wheels did not ask for: sideways, or along beyond what they roll.
+
+    Never more than it moves: wheels that spin in place are no slide, and if they turn against the way it goes, all of that way is."""
     extra = along - rolled
-    return float(np.hypot(across, extra if extra * along > 0 else 0.0))
+    return float(np.hypot(across, min(abs(extra), abs(along)) if extra * along > 0 else 0.0))
 
 
-def _off(m, d, g, legal):
+def _at(grid, x, z):
+    i, j = int(z / CELL), int(x / CELL)
+    return bool(0 <= i < grid.shape[0] and 0 <= j < grid.shape[1] and grid[i, j])
+
+
+def _road(m, d, g, legal):
+    """All wheels in the road, away from a crossing it may use."""
     at = d.geom_xpos[robot._own(m)["geoms"]]
     i, j = (-at[:, 1] / CELL).astype(int).clip(0, g.S.shape[0] - 1), (at[:, 0] / CELL).astype(int).clip(0, g.S.shape[1] - 1)
     return bool((g.S[i, j] == ROAD).all() and not legal[i, j].any())

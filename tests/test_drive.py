@@ -129,15 +129,54 @@ def test_stuck_and_late(street):
     assert r.end == "late" and r.seconds == pytest.approx(60 + 2 * 30, abs=3)
 
 
-def test_left_sidewalk(street):
+def test_left_path_over_the_road(street):
     def south(s):
         off = (-np.pi / 2 - s.turn + np.pi) % (2 * np.pi) - np.pi  # to the north, into the road
         return (1.0 if abs(off) < .2 else 0), np.clip(3 * off, -1.5, 1.5)
     r = run(order((20, 25.5), (55, 25.5), -np.pi / 2), "summer", world=city(street), act=south)
-    assert r.end == "left_sidewalk" and r.path[-1, 1] < 24 - .2
+    assert r.end == "left_path" and r.path[-1, 1] < 24 - .2
     at = run(order((50, 25.5), (15, 25.5), -np.pi / 2), "summer", world=city(street), act=south)
-    assert at.end != "left_sidewalk" or at.path[-1, 1] < 16  # over the crossing it may
+    assert at.end != "left_path" or at.path[-1, 1] < 16  # over the crossing it may
 
+
+def test_a_drive_through_a_yard_ends_it(street):
+    """Its middle may be off the sidewalk for 2 seconds in a row, and no longer."""
+    def to(z):
+        def act(s):
+            off = (np.arctan2(z(s) - s.z, 1.0) - s.turn + np.pi) % (2 * np.pi) - np.pi
+            return (1.0 if abs(off) < .5 else 0), np.clip(3 * off, -1.5, 1.5)
+        return act
+    start = order((8.5, 25.5), (45, 25.5))
+    far = run(start, "summer", world=city(street), act=to(lambda s: 27.8 if s.x > 9 else 25.5))  # a yard from z = 27
+    assert far.end == "left_path" and far.path[-1, 1] > 27
+    off = far.path[:, 1] > 27
+    assert drive.OFF == 2 and off.sum() * drive.LOOK == pytest.approx(drive.OFF, abs=.41) and off[-off.sum():].all()
+    w = city(street)
+    assert np.array_equal(w.map.path, np.isin(street.S, [SIDEWALK, RAMP]) | w.map.legal)
+    brief = run(start, "summer", world=w, act=to(lambda s: 27.25 if 9 < s.x < 10.5 else 25.5))
+    assert brief.end == "arrived"
+
+
+@pytest.mark.parametrize("at, left", [(48.35, False), (48.1, True)])
+def test_one_wheel_on_the_crossing_is_enough(street, at, left):
+    """The crossing counts from x = 48.5; the robot faces east with its front wheels 25 cm ahead of its middle."""
+    w = city(street)
+    m = robot.build(w.season("summer"), w.blocked)
+    d = robot.place(m, w.season("summer"), at, 20, 0)
+    wheels = d.geom_xpos[robot._own(m)["geoms"]][:, 0]
+    assert (wheels.max() > 48.5) != left and wheels.min() < 48.4
+    assert drive._road(m, d, street, w.map.legal) == left
+
+
+def test_how_a_look_is_judged():
+    how = dict(far=9, hit=False, up=1, road=False, off=0, since=0)
+    judge = lambda **more: drive.judge(**how | more)
+    lean = lambda degrees: np.cos(np.radians(degrees))
+    assert judge() is None and judge(far=.49) == "arrived" and judge(far=.51) is None
+    assert judge(far=.1, hit=True) == "hit" and judge(far=.1, up=lean(50)) == "tipped"  # a crash at the door is no arrival
+    assert judge(up=lean(44)) is None and judge(up=lean(46)) == "tipped"
+    assert judge(road=True) == "left_path" and judge(off=1.9) is None and judge(off=2) == "left_path"
+    assert judge(since=14.9) is None and judge(since=15) == "stuck"
 
 def test_tipped(street):
     made = city(street, change=lambda s: None)
@@ -164,8 +203,40 @@ def test_slide_alone_continues():
 
 def test_spinning_wheels_are_no_slide():
     assert drive._unasked(0, 0, 1.5) == 0 and drive._unasked(.5, 0, 1.5) == 0
-    assert drive._unasked(1.5, 0, 1) == .5 and drive._unasked(-1, 0, .5) == 1.5 and drive._unasked(0, .3, 0) == .3
+    assert drive._unasked(1.5, 0, 1) == .5 and drive._unasked(0, .3, 0) == .3
+    assert drive._unasked(-1, 0, .5) == 1  # it went back at 1 m/s, whatever the wheels did
+    assert drive._unasked(-.01, 0, 1.5) == .01 and drive._unasked(1.5, 0, -.5) == 1.5
 
+
+def test_wheels_spinning_on_ice_slide_no_further_than_it_moved():
+    """Uphill on ice: the wheels turn, and it creeps back. What counts is how far it went."""
+    w = city(town(slope=.05), change=lambda s: s.grip.__setitem__(slice(None), .04))
+    r = run(order((20, 25.5), (55, 25.5)), "winter", world=w, act=lambda s: (1.5, 0))
+    moved = np.hypot(*np.diff(r.path[:, :2], axis=0).T).sum()
+    assert moved > .5 and .7 * moved < r.slid < 1.1 * moved + .05
+
+
+def test_load_motors_and_curbs_reach_the_physics(street, monkeypatch):
+    seen = []
+    monkeypatch.setattr(robot, "build", lambda season, blocked, load, torque, window, real=robot.build: seen.append((load, torque)) or real(season, blocked, load, torque, window))
+    d = order((10, 25.5), (40, 25.5))
+    plain = run(d, "summer", world=city(street))
+    other = run(d, "summer", world=city(street), load=10.0, torque=4.0)
+    assert seen == [(0.0, robot.TORQUE), (10.0, 4.0)] and not np.array_equal(plain.path[:10], other.path[:10])
+    monkeypatch.setattr(seasons, "draw", lambda plan, seed: plan)
+    monkeypatch.setattr(seasons, "make", lambda g, *a, **k: g.H)
+    made = drive.world(street, None, None, None, street.S == BUILDING, curbs=.05)
+    assert np.allclose((made.season("summer") - street.H)[street.S == SIDEWALK], .05, atol=1e-4)
+
+
+def test_a_street_is_kept_apart():
+    """Deliveries that use a street, and those that never come onto it, share no pair of places."""
+    g = town()
+    g.streets[7] = shapely.LineString([(0, 28), (70, 28)])  # nearer than the other one to the south sidewalk
+    m = Map(g, g.S == BUILDING)
+    on, off = (drive.deliveries(g, g.S == BUILDING, n, 3, m, street=7, on=q) for q, n in ((True, 6), (False, 6)))
+    assert all(drive.along(g, d.route, 7) > drive.USES for d in on) and all(drive.along(g, d.route, 7) < .5 for d in off)
+    assert not {frozenset((d.start, d.goal)) for d in on} & {frozenset((d.start, d.goal)) for d in off}
 
 def test_higher_curbs_leave_the_ramps_drivable(street):
     up = drive.higher(street, .05)

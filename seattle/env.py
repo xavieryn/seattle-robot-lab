@@ -18,7 +18,7 @@ from numba import njit
 from scipy.ndimage import distance_transform_edt
 
 from seattle import robot, seasons, sight
-from seattle.drive import CREEP, FASTER, GOAL, LOOK, SLOWER, SPEEDS, SPIN, TURNING
+from seattle.drive import CREEP, FASTER, GOAL, LOOK, OFF, SLOWER, SPEEDS, SPIN, TURNING, WAITS
 from seattle.ground import CELL, ROAD
 
 G = 9.81
@@ -35,12 +35,12 @@ REACH = robot.WHEEL + CELL / 2  # metres ahead of its axle that a wheel meets a 
 HALF = robot.AXLES[0] + robot.WHEEL, robot.WIDTH / 2  # metres, of the body with its wheels
 TOUCH = 0.04  # metres from the middle of a blocked cell
 
-RAYS, FAR = 36, 6.0  # laser rays all around, and metres they reach in clear air
+RAYS, FAR = 36, sight.TABLE["laser_m"]  # laser rays all around, and metres they reach in clear air
 RINGS, SPOKES = np.array([0.5, 0.8, 1.2, 1.7, 2.4]), np.radians(np.arange(-90, 91, 22.5))  # where it looks at the ground
 RAY_NOISE = 0.02  # metres, one sigma
 LEAD = 3.0  # metres ahead on the route that it aims for
 SENSES = RAYS + 45 + 15
-ENDS = "", "arrived", "hit", "stuck", "late", "left_sidewalk", "tipped"
+ENDS = "", "arrived", "hit", "stuck", "late", "left_path", "tipped"
 TIPS = np.radians(30), np.radians(19)  # of the plane under its wheels, ahead and sideways, that end a practice delivery: in MuJoCo a robot with one side over a ledge went on to fall from 19 degrees
 X, Z, TURN, EAST, SOUTH, SPUN, ASKED, ASKED_TURN, ROLLED, PITCH, ROLL, SLID = range(12)  # a robot: place, speed, command, and how it stands
 
@@ -53,7 +53,7 @@ class Ground(NamedTuple):
     code: np.ndarray
     table: np.ndarray  # by code: grip, drag, share of the snow left under a wheel
     clear: np.ndarray  # metres to the middle of the nearest blocked cell
-    zone: np.ndarray  # 1 road, 2 a crossing it may use, 0 elsewhere
+    zone: np.ndarray  # 1 road, 2 sidewalk, ramp or a crossing it may use, 0 elsewhere
 
 
 @njit(cache=True)
@@ -183,6 +183,13 @@ def hits(clear, x, z, turn):
 
 
 @njit(cache=True)
+def unasked(ahead, aside, rolled):
+    """As drive._unasked; a test compares them."""
+    extra = ahead - rolled
+    return np.hypot(aside, min(abs(extra), abs(ahead)) if extra * ahead > 0 else 0.0)
+
+
+@njit(cache=True)
 def move(q, v, w, g):
     """One robot, 0.2 s. `q` is changed: see X to SLID. `v`, `w`: metres and radians a second asked for. Returns whether it hit something."""
     dt = LOOK / SUB
@@ -200,8 +207,7 @@ def move(q, v, w, g):
             q[X] += q[EAST] * dt
             q[Z] += q[SOUTH] * dt
             q[TURN] += t * dt
-            extra = f - q[ROLLED]
-            more = np.hypot(r, extra if extra * f > 0 else 0.0)  # as drive._unasked
+            more = unasked(f, r, q[ROLLED])
             if more > CREEP:
                 q[SLID] += more * dt
         if hits(g.clear, q[X], q[Z], q[TURN]):
@@ -234,7 +240,7 @@ def clear(blocked):
 
 
 def zones(world):
-    return np.where(world.map.legal, 2, world.g.S == ROAD).astype(np.uint8)
+    return np.where(world.map.path, 2, world.g.S == ROAD).astype(np.uint8)
 
 
 def whole(season, far=None, zone=None):
@@ -243,7 +249,7 @@ def whole(season, far=None, zone=None):
     table = np.column_stack([pairs.real, pairs.imag, np.zeros(len(pairs))]).astype(float)
     shape = season.ride.shape
     return Ground(season.ride, season.top - season.ride, 1.0, code.reshape(shape).astype(np.uint16), table,
-                  clear(np.zeros(shape, bool)) if far is None else far, np.zeros(shape, np.uint8) if zone is None else zone)
+                  clear(np.zeros(shape, bool)) if far is None else far, np.full(shape, 2, np.uint8) if zone is None else zone)
 
 
 SNOW_UNIT = 0.0005  # metres
@@ -351,10 +357,10 @@ def sense(g, x, z, turn, v, w, asked, asked_turn, rolled, pitch, roll, line, n, 
 
     36 distances to the nearest thing, 45 heights of the ground ahead against the plane it stands on (snow hides what is under it),
     then the route, its speed, its last command, its tilt, how much its wheels slip, and how far it can see the ground.
-    `eyes`: share of the laser's range, metres to which it sees the ground, noise in metres, share missed.
+    `eyes`: metres the laser reaches, metres to which it sees the ground, noise in metres, share missed.
     With `mirror`, left and right change places."""
     m = -1.0 if mirror else 1.0
-    reach = FAR * eyes[0]
+    reach = eyes[0]
     for k in range(RAYS):
         a = turn + m * 2 * np.pi * k / RAYS
         c, s, d, met = np.cos(a), np.sin(a), 0.0, False
@@ -507,16 +513,18 @@ def _act(g, q, aim, count, anchor, last, a, line, n, limit, mirror, see, pay, o)
     count[2] += 1
     if np.hypot(q[X] - anchor[0], q[Z] - anchor[1]) > 0.5:
         anchor[0], anchor[1], count[2] = q[X], q[Z], 0
-    end = 0
-    if np.hypot(line[n - 1, 0] - q[X], line[n - 1, 1] - q[Z]) < GOAL:
-        end = 1
-    elif hit:
+    i, j = _cell(g.zone.shape, q[X], q[Z])
+    count[3] = 0 if g.zone[i, j] == 2 else count[3] + 1
+    end = 0  # in the order of drive.judge
+    if hit:
         end = 2
-    elif _off(g, q):
-        end = 5
     elif abs(q[PITCH]) > TIPS[0] or abs(q[ROLL]) > TIPS[1]:
         end = 6
-    elif count[2] * LOOK >= 15:
+    elif np.hypot(line[n - 1, 0] - q[X], line[n - 1, 1] - q[Z]) < GOAL:
+        end = 1
+    elif _off(g, q) or count[3] * LOOK > OFF - LOOK / 2:
+        end = 5
+    elif count[2] * LOOK > WAITS - LOOK / 2:
         end = 3
     elif count[1] >= limit:
         end = 4
@@ -559,7 +567,7 @@ class Practice:
         if not len(self.open):
             raise ValueError("no delivery is possible on any of these grounds")
         self.which, self.errand, self.limit, self.mirror = (np.zeros(n, t) for t in (int, int, int, bool))
-        self.q, self.aim, self.count, self.anchor, self.last = np.zeros((n, 12)), np.zeros((n, 2)), np.zeros((n, 3), int), np.zeros((n, 2)), np.zeros((n, 2))
+        self.q, self.aim, self.count, self.anchor, self.last = np.zeros((n, 12)), np.zeros((n, 2)), np.zeros((n, 4), int), np.zeros((n, 2)), np.zeros((n, 2))
         self.see, self.obs = np.ones((n, 4)), np.zeros((n, SENSES), np.float32)
         self.reward, self.end = np.zeros(n, np.float32), np.zeros(n, int)
         _seed(int(self.rng.integers(1 << 31)))
@@ -581,7 +589,7 @@ class Practice:
                     break
             self.which[e], self.errand[e], self.q[e], self.anchor[e], self.last[e] = k, r, q, (x, z), (-.5, 0)
             seg, t, left = advance(line, n, i, t, x, z)
-            self.aim[e], self.count[e], self.limit[e], self.mirror[e] = (t, left), (seg, 0, 0), int((60 + 2 * line[i, 2]) / LOOK), rng.random() < .5
+            self.aim[e], self.count[e], self.limit[e], self.mirror[e] = (t, left), (seg, 0, 0, 0), int((60 + 2 * line[i, 2]) / LOOK), rng.random() < .5
             self.see[e] = self.sights[rng.integers(len(self.sights))]
             sense(g, x, z, q[TURN], 0., 0., 0., 0., 0., q[PITCH], q[ROLL], line, n, seg, t, left, self.mirror[e], self.see[e], self.obs[e])
 

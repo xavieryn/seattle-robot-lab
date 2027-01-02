@@ -149,6 +149,19 @@ def test_hits_what_blocks_the_way_but_not_a_curb():
     assert 0 < 150 * CELL - d.qpos[0] - robot.LENGTH / 2 < .06 and not robot.touches(m, d, none)
 
 
+@pytest.mark.parametrize("gap", [.03, .05])
+def test_a_wheel_on_the_ground_close_to_a_wall_is_no_hit(gap):
+    season, wall = flat(), np.zeros((241, 241), bool)
+    wall[150:] = True
+    m = robot.build(season, wall)
+    d = robot.place(m, season, 4, 150 * CELL - robot.WIDTH / 2 - gap, 0)
+    for _ in range(400):
+        robot.drive(m, d, 1, 0)
+        robot.step(m, d, season)
+        assert not robot.touches(m, d, wall)
+    assert d.qpos[0] > 5
+
+
 def belly_cost(depth, **how):
     """Share of its weight that holds it back beyond the drag on its wheels, from how steep it still climbs."""
     season = flat(grip=.5, snow=depth)

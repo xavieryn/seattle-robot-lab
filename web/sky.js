@@ -14,7 +14,7 @@ const { min, max, abs, sqrt } = Math, mix = (a, b, t) => a + (b - a) * t, step =
 export const senses = (state, dark = 0, air = null, lowSun = false) => {
   const s = SIGHT.table && sight(SIGHT.table, { weather: weatherName(state, air), dark, lowSun, kind: state.robot.sees === 'off' ? 'normal' : state.robot.sees });
   return { camera: { noise: .03 + .1 * dark, gain: 1 + .8 * dark }, // share of the brightness, and how much longer it exposes at night: guesses
-    modelled: !!s, note: s ? `${s.names.join(' and ')}: guesses, but for the laser in rain and the ${SIGHT.table.ceiling_m} m` : 'not loaded yet', people_m: s?.person, cars_m: s?.car, curbs_m: s?.curb, height_noise_m: s?.noise, missed: s?.missed, false_alarms: s?.falseAlarms, lidar: s?.lidar };
+    modelled: !!s, note: s ? `${s.names.join(' and ')}: guesses, but for the laser in rain and the ${SIGHT.table.ceiling_m} m` : 'not loaded yet', people_m: s?.person, cars_m: s?.car, curbs_m: s?.curb, height_noise_m: s?.noise, missed: s?.missed, false_alarms: s?.falseAlarms, laser_m: s?.lidar };
 };
 
 const AIR = `

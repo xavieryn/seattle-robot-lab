@@ -1,8 +1,9 @@
 """What weather and light do to what the robot sees. The page reads the same table, sight.json.
 
-Only two things in it have a source: how much a laser scanner loses in rain, and that nothing is seen beyond 61 m. The rest are guesses.
+Only two things in it have a source: how rain weakens a laser scanner, and that nothing is seen beyond 61 m. The rest are guesses.
 """
 import json
+import math
 from pathlib import Path
 from typing import NamedTuple
 
@@ -19,8 +20,16 @@ class Sight(NamedTuple):
     noise: float  # metres, one sigma of the ground height
     missed: float  # share of looks that miss a thing
     false_alarms: float  # a minute
-    lidar: float  # share of its range left
+    lidar: float  # metres its laser reaches
     names: tuple  # conditions it is made of
+
+
+def reach(far, fade):
+    """Metres a laser reaches that reaches `far` in clear air: z = far * exp(-fade * z)."""
+    z = far
+    for _ in range(60):
+        z -= (z - far * math.exp(-fade * z)) / (1 + fade * far * math.exp(-fade * z))
+    return z
 
 
 def sight(weather="clear", dark=0.0, low_sun=False, lit=True, case="normal"):
@@ -35,4 +44,4 @@ def sight(weather="clear", dark=0.0, low_sun=False, lit=True, case="normal"):
     k, rows = CASES.index(case), [TABLE["conditions"][n] for n in names]
     far = lambda key: min(min(r[key][k] for r in rows), TABLE["ceiling_m"])
     return Sight(far("person_m"), far("car_m"), far("curb_m"), max(r["noise_cm"][2 - k] for r in rows) / 100, max(r["missed"] for r in rows),
-                 max(r["false_per_minute"] for r in rows), min(r["lidar_share"] for r in rows), tuple(names))
+                 max(r["false_per_minute"] for r in rows), reach(TABLE["laser_m"], max(r["fade_per_m"] for r in rows)), tuple(names))

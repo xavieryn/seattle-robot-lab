@@ -5,7 +5,7 @@ import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { SIGHT, around, beside, between, brain, chart, clearance, climbs, follower, fresh, heading, hits, learned, long, move, pose, referee, route, sensing, sight, turned, under, weatherName } from '../web/drive.js';
+import { SIGHT, around, beside, between, brain, chart, clearance, climbs, follower, fresh, heading, hits, learned, long, move, pose, referee, route, sensing, sight, turned, under, weatherName, unasked } from '../web/drive.js';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..'), near = (a, b, far, what = '') => assert.ok(Math.abs(a - b) <= far, `${what} ${a} is not ${b}`);
 const python = JSON.parse(execFileSync('uv', ['run', 'python', '-c', `
@@ -29,7 +29,7 @@ for turn, way, eyes in [(0, [[2, 2], [2.5, 2.5], [2.5, 30]], [1, 5, 0, 0]), (2.5
 t, blocked = town()
 m = drive.Map(t, blocked)
 way = m.route((1.0, 7.0), (18.0, 5.5))
-size = dict(length=robot.LENGTH, width=robot.WIDTH, wheel=robot.WHEEL, axles=robot.AXLES, track=robot.TRACK, empty=robot.EMPTY, faster=drive.FASTER, slower=drive.SLOWER, turning=drive.TURNING, speeds=drive.SPEEDS, spin=drive.SPIN, goal=drive.GOAL, look=drive.LOOK, legal=drive.LEGAL)
+size = dict(length=robot.LENGTH, width=robot.WIDTH, wheel=robot.WHEEL, axles=robot.AXLES, track=robot.TRACK, empty=robot.EMPTY, faster=drive.FASTER, slower=drive.SLOWER, turning=drive.TURNING, speeds=drive.SPEEDS, spin=drive.SPIN, goal=drive.GOAL, look=drive.LOOK, legal=drive.LEGAL, off=drive.OFF)
 print(json.dumps(dict(see=see, size=size, ground=ground, rows=rows, where=replay.where(t, blocked).ravel().tolist(), edge=m.edge.tolist(), way=way.tolist(), length=drive.length(way), ends=drive.ENDS)))
 `], { cwd: root, maxBuffer: 1e8 })), size = python.size;
 
@@ -91,7 +91,15 @@ test('the follower arrives, and the referee sees how a trip ends', () => {
   const way = route(town(), [1, 7], [18, 5.5]), ends = (land, act = follower(way), tilt = 2) => { const s = fresh(1, 7, tilt), judge = referee(way, size); for (;;) { const end = judge.look(s, false); if (end) return [end, judge.seconds]; move(s, ...act(s), land, size); } };
   const [end, seconds] = ends(madeUp({}, 9)); assert.equal(end, 'arrived'); assert.ok(seconds > long(way) / 1.5 && seconds < long(way) / 1.5 + 12, `${seconds}`);
   const [stuck, after] = ends(madeUp({}, 9), () => [0, 0]); assert.equal(stuck, 'stuck'); near(after, 15, .41); assert.equal(ends(madeUp({}, 9), () => [0, 1])[0], 'stuck'); assert.equal(ends({ ...madeUp({}, 9), clear: x => Math.max(0, 5 - x) })[0], 'hit');
-  const judge = referee(way, size); assert.equal(judge.look(fresh(3, 7, 0), true), 'left_sidewalk'); near(judge.limit, 60 + 2 * long(way), 1e-9); let k = 0, last = null; while (!last) last = judge.look(fresh(k++ % 2 * 3, 7, 0), false); assert.equal(last, 'late'); near(judge.seconds, judge.limit, .21);
+  const judge = referee(way, size); assert.equal(judge.look(fresh(3, 7, 0), true), 'left_path'); near(judge.limit, 60 + 2 * long(way), 1e-9); let k = 0, last = null; while (!last) last = judge.look(fresh(k++ % 2 * 3, 7, 0), false); assert.equal(last, 'late'); near(judge.seconds, judge.limit, .21);
+});
+test('a yard ends it after two seconds in a row, and a crash at the door is no arrival', () => {
+  const way = route(town(), [1, 7], [18, 5.5]), judge = referee(way, size), at = (k, path) => judge.look(fresh(1 + k, 7, 0), false, path);
+  for (let k = 0; k < 9; k++) assert.equal(at(k, false), null); assert.equal(at(9, true), null); for (let k = 0; k < 9; k++) assert.equal(at(k, false), null); assert.equal(at(9, false), 'left_path');
+  const goal = way[way.length - 1]; assert.equal(referee(way, size).look(Object.assign(fresh(...goal, 0), { hit: true }), false), 'hit'); assert.equal(referee(way, size).look(fresh(...goal, 0), false), 'arrived');
+});
+test('a slide is never more than it moved', () => {
+  for (const [along, across, rolled, out] of [[-.01, 0, 1.5, .01], [-1, 0, .5, 1], [1.5, 0, 1, .5], [0, .3, 0, .3], [.5, 0, 1.5, 0], [1.5, 0, -.5, 1.5]]) near(unasked(along, across, rolled), out, 1e-12);
 });
 test('a recorded path gives places between its rows, and turns the right way round', () => {
   const half = Math.SQRT1_2, path = Float32Array.from([0, 0, 1, 1, 0, 0, 0, /**/ 1, 2, 2, half, 0, 0, -half]), p = pose(path, .1); near(p.x, .5, 1e-6); near(p.z, 1, 1e-6); near(p.y, 1.5, 1e-6); near(heading(p.q), Math.PI / 4, 1e-6, 'east to south'); near(pose(path, 9).x, 1, 1e-6); near(p.v, Math.hypot(1, 2) * 5, 1e-5);

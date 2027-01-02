@@ -1,16 +1,17 @@
 {
  "ceiling_m": 61,
- "sources": {"ceiling_m": "maker: identifies objects up to 200 feet away, https://www.starship.xyz/faq/", "lidar_share of light rain and heavy rain": "Goodin et al. 2019, at 2.5 and 10 mm/h, lidar rated for 100 m", "everything else": "guess"},
+ "laser_m": 6,
+ "sources": {"ceiling_m": "maker: identifies objects up to 200 feet away, https://www.starship.xyz/faq/", "fade_per_m of light rain and heavy rain": "Goodin et al. 2019: reach = clear reach * exp(-0.01 * (mm of rain an hour)^0.6 * reach), at 2.5 and 10 mm/h", "laser_m": "our choice: the clear reach against a dull wall that gives back 20% of the light. A laser that reaches further against such a wall would lose nothing that matters at 6 m", "everything else": "guess"},
  "conditions": {
-  "clear day": {"person_m": [15, 25, 40], "car_m": [25, 40, 60], "curb_m": [3, 5, 8], "noise_cm": [0.5, 1, 2], "missed": 0.01, "false_per_minute": 0.05, "lidar_share": 1},
-  "overcast": {"person_m": [15, 25, 40], "car_m": [25, 40, 60], "curb_m": [3, 5, 8], "noise_cm": [0.5, 1, 2], "missed": 0.01, "false_per_minute": 0.05, "lidar_share": 1},
-  "low sun": {"person_m": [5, 12, 25], "car_m": [10, 20, 40], "curb_m": [2, 4, 6], "noise_cm": [1, 2, 4], "missed": 0.08, "false_per_minute": 0.2, "lidar_share": 1},
-  "light rain": {"person_m": [12, 18, 30], "car_m": [20, 30, 45], "curb_m": [2, 4, 6], "noise_cm": [1, 2, 4], "missed": 0.03, "false_per_minute": 0.2, "lidar_share": 0.6},
-  "heavy rain": {"person_m": [6, 12, 20], "car_m": [12, 20, 30], "curb_m": [1, 2.5, 4], "noise_cm": [2, 4, 8], "missed": 0.1, "false_per_minute": 1, "lidar_share": 0.45},
-  "fog": {"person_m": [6, 12, 25], "car_m": [10, 20, 35], "curb_m": [1.5, 3, 5], "noise_cm": [1, 2, 4], "missed": 0.08, "false_per_minute": 0.3, "lidar_share": 0.5},
-  "dusk": {"person_m": [10, 18, 30], "car_m": [20, 35, 50], "curb_m": [2, 4, 6], "noise_cm": [0.5, 1.5, 3], "missed": 0.03, "false_per_minute": 0.1, "lidar_share": 1},
-  "night, street lights": {"person_m": [8, 15, 25], "car_m": [20, 35, 50], "curb_m": [2, 3.5, 5], "noise_cm": [1, 2, 3], "missed": 0.05, "false_per_minute": 0.15, "lidar_share": 1},
-  "night, dark": {"person_m": [3, 8, 15], "car_m": [15, 30, 45], "curb_m": [1, 2, 4], "noise_cm": [1, 2.5, 5], "missed": 0.15, "false_per_minute": 0.3, "lidar_share": 1},
-  "falling snow": {"person_m": [6, 12, 25], "car_m": [12, 20, 35], "curb_m": [1, 2, 4], "noise_cm": [2, 3, 6], "missed": 0.1, "false_per_minute": 1, "lidar_share": 0.5}
+  "clear day": {"person_m": [15, 25, 40], "car_m": [25, 40, 60], "curb_m": [3, 5, 8], "noise_cm": [0.5, 1, 2], "missed": 0.01, "false_per_minute": 0.05, "fade_per_m": 0},
+  "overcast": {"person_m": [15, 25, 40], "car_m": [25, 40, 60], "curb_m": [3, 5, 8], "noise_cm": [0.5, 1, 2], "missed": 0.01, "false_per_minute": 0.05, "fade_per_m": 0},
+  "low sun": {"person_m": [5, 12, 25], "car_m": [10, 20, 40], "curb_m": [2, 4, 6], "noise_cm": [1, 2, 4], "missed": 0.08, "false_per_minute": 0.2, "fade_per_m": 0},
+  "light rain": {"person_m": [12, 18, 30], "car_m": [20, 30, 45], "curb_m": [2, 4, 6], "noise_cm": [1, 2, 4], "missed": 0.03, "false_per_minute": 0.2, "fade_per_m": 0.0173},
+  "heavy rain": {"person_m": [6, 12, 20], "car_m": [12, 20, 30], "curb_m": [1, 2.5, 4], "noise_cm": [2, 4, 8], "missed": 0.1, "false_per_minute": 1, "fade_per_m": 0.0398},
+  "fog": {"person_m": [6, 12, 25], "car_m": [10, 20, 35], "curb_m": [1.5, 3, 5], "noise_cm": [1, 2, 4], "missed": 0.08, "false_per_minute": 0.3, "fade_per_m": 0.028},
+  "dusk": {"person_m": [10, 18, 30], "car_m": [20, 35, 50], "curb_m": [2, 4, 6], "noise_cm": [0.5, 1.5, 3], "missed": 0.03, "false_per_minute": 0.1, "fade_per_m": 0},
+  "night, street lights": {"person_m": [8, 15, 25], "car_m": [20, 35, 50], "curb_m": [2, 3.5, 5], "noise_cm": [1, 2, 3], "missed": 0.05, "false_per_minute": 0.15, "fade_per_m": 0},
+  "night, dark": {"person_m": [3, 8, 15], "car_m": [15, 30, 45], "curb_m": [1, 2, 4], "noise_cm": [1, 2.5, 5], "missed": 0.15, "false_per_minute": 0.3, "fade_per_m": 0},
+  "falling snow": {"person_m": [6, 12, 25], "car_m": [12, 20, 35], "curb_m": [1, 2, 4], "noise_cm": [2, 3, 6], "missed": 0.1, "false_per_minute": 1, "fade_per_m": 0.028}
  }
 }

@@ -66,19 +66,23 @@ In Python a part has `export(block)` -> `(facts, arrays)`, `limits(facts)` -> `[
 | What it sees | `seattle/sight.py`, table `seattle/sight.json` | ten conditions of weather and light; the page reads the same table |
 | Light simulator and senses | `seattle/env.py` | thousands of robots at once, to learn in. Never used for a result |
 | Learning | `seattle/train.py` | run by hand with `uv run --group train python -m seattle.train`; brains go to `data/brains/<practice>_<seed>.npz` |
-| Tests of 100 deliveries | `seattle/trial.py` | every driver, season and case; writes `build/pilot.csv`, `data/pinned/trials.json` and the replays |
+| Tests of 100 deliveries | `seattle/trial.py` | every driver, season and case; writes `data/pinned/trials.csv`, `data/pinned/trials.json` and the replays (`data/pinned/runs.npz`) |
 | Replays and brains for the page | `seattle/replay.py` | the part `robot`: `web/data/robot.gz` |
 | On the page | `web/robot.js`, `web/drive.js` | the robot you see, keys and touch, replay, what it sees; `web/drive.js` holds the light simulator, with no drawing, so that Node can test it |
 
 **Angles** go from east to south, in radians. **A driver** is called every 0.2 s with a `drive.State` and returns metres a second and radians a second.
 It may use `x, z, turn, v, w, asked, rolled, pitch, roll, line, delivery.route` and what `sight` lets it see of `world`. It may not read `season`: a real robot does not know the grip.
 
+**How a delivery ends** is in `drive.judge()`, and `env.py` and `referee()` in `web/drive.js` follow it: hit, tipped, arrived, left the path (all wheels in the road, or the middle off sidewalks, ramps and crossings for 2 seconds in a row), stuck, late. The first that is true counts.
+
+**What the test shares with practice**: the block, but not the street. Every test delivery uses Ward Street between 1st Ave N and Warren Ave N (`drive.HELD`); no practice delivery comes onto it. Results are for the same block it practised on. Ground that no driver has seen is another area, and no driver may practise there.
+
 **The light simulator** moves one robot for 0.2 s in 4 equal parts, in Python (numba) and JavaScript alike, and a test compares the two on the same numbers:
-command limited as in `drive.py` (1.5 m/s2 faster, 3 slower, 6 rad/s2 turning); each of the six wheels pushes at most its own grip times its load in all directions together, and has its own drag; the slope pulls; a step higher than it can climb stops it; what is `blocked` is a hit; leaning 30 degrees ahead or 19 sideways ends it. It must agree with `robot.py` on: the steepest slope it climbs (`grip - drag`), how far it slides, where it stops.
+command limited as in `drive.py` (1.5 m/s2 faster, 3 slower, 6 rad/s2 turning); each of the six wheels pushes at most its own grip times its load in all directions together, and has its own drag; the slope pulls; a step higher than it can climb stops it; what is `blocked` is a hit. In practice (`env.py`) ground that leans 30 degrees ahead or 19 sideways ends a delivery; on the page (`web/drive.js`) nothing tips over, and the page says so. It must agree with `robot.py` on: the steepest slope it climbs (`grip - drag`), how far it slides, where it stops.
 
 **`robot.gz`**, facts: `sight` (the table), `brains` (name, practice, seed, layer sizes), `runs` (name, driver, season, case, depth, load, end, slides, seconds, start, goal, length), `trials` (rows of `data/pinned/trials.json`), `size` (numbers of `robot.py`). Arrays: `brain_<k>` f4, weights then biases, layer by layer; `path_<k>` f4 n x 7, as `Result.path`: x, z, height in metres above sea level, MuJoCo quaternion (w, x, y, z; x east, y north, z up), 5 rows a second.
 
-**Sight.** `sight.py` gives `condition(weather, dark, low_sun)` and, for it, metres to a person, a car and a curb, noise of the ground height, share missed, false alarms a minute, and the lidar's share of its range. `sky.js` `senses(state)` gives the same from `facts.sight`. Only the lidar share in rain and the 61 m ceiling have a source; the page must call the rest guesses.
+**Sight.** `sight.py` gives `sight(weather, dark, low_sun, lit, case)` and, for it, metres to a person, a car and a curb, noise of the ground height, share missed, false alarms a minute, and the metres its laser reaches (6 in clear air). `sky.js` `senses(state)` gives the same from `facts.sight`. A trained driver gets the curb distance, the noise, the share missed and the laser. The distances to people and cars and the false alarms reach no driver yet. Only what rain takes from the laser and the 61 m ceiling have a source; the page must call the rest guesses.
 
 ## Links
 

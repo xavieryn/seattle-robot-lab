@@ -5,7 +5,8 @@
 Practice is summer, winter or mixed. The brain goes to data/brains/<practice>_<seed>.npz: weights w0 to w2, biases b0 to b2, and `curve`,
 the share of practice deliveries that ended each way (rows of: steps, then CURVE). Nothing here is a result: those are driven in MuJoCo.
 
-The 100 deliveries of the test (seed 1) are never practised, nor is the winter on show (seasons.SEED). They are on the same block, though.
+No practice delivery comes onto the street of the test (drive.HELD), so none is a test delivery or its way back, and no robot has driven there.
+Nor does it meet the winter on show (seasons.SEED). It is the same block, though, and the same corners.
 SEATTLE_BLOCK may name a pickle of (g, buildings, trees, plan, ...), to start faster.
 """
 import os
@@ -23,7 +24,7 @@ from seattle import drive, env, seasons, things
 BRAINS = Path(__file__).resolve().parent.parent / "data" / "brains"
 PRACTICES = "summer", "winter", "mixed"
 CURVE = env.ENDS[1:]  # columns of `curve`, after the steps
-TEST, TESTS = 1, 100  # the seed and number of the test's deliveries
+SHUFFLE = 2  # the seed of the practice deliveries
 CHOOSING = 24  # practice deliveries kept aside, to choose between versions
 WINTERS = 24  # different winters in one practice
 DEPTHS = 0.01, 0.06  # metres of snow
@@ -44,19 +45,15 @@ def block():
 
 
 def errands(world):
-    """(deliveries to practise, deliveries to choose between versions with): all that fit on the block but for those of the test."""
-    test = {(d.start, d.goal) for d in drive.deliveries(world.g, world.blocked, TESTS, TEST, world.map)}
-    n = 50
-    while True:  # as many as there are
-        try:
-            found = drive.deliveries(world.g, world.blocked, n, TEST + 1, world.map)
-        except ValueError as e:
-            n = int(str(e).split()[1])
-            found = drive.deliveries(world.g, world.blocked, n, TEST + 1, world.map)
-            break
-        n *= 2
-    rest = [d for d in found if (d.start, d.goal) not in test]
-    return rest[CHOOSING:], rest[:CHOOSING]
+    """(deliveries to practise, deliveries to choose between versions with): all that fit on the block and never come onto the street of the test. A pair of places is in one of them only, both ways."""
+    all_ = lambda n: drive.deliveries(world.g, world.blocked, n, SHUFFLE, world.map, drive.HELD, on=False)
+    try:
+        found = all_(10**6)
+    except ValueError as e:  # it says how many there are
+        found = all_(int(str(e).split()[1]))
+    pairs = list(dict.fromkeys(frozenset((d.start, d.goal)) for d in found))
+    kept = set(pairs[:CHOOSING // 2])
+    return [d for d in found if frozenset((d.start, d.goal)) not in kept], [d for d in found if frozenset((d.start, d.goal)) in kept]
 
 
 def winters(seed, n=WINTERS):

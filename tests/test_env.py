@@ -5,6 +5,7 @@ from pathlib import Path
 
 import numpy as np
 import pytest
+import shapely
 from test_drive import city, order, town
 
 from seattle import drive, env, robot, seasons, train
@@ -167,7 +168,7 @@ def test_a_season_in_two_bytes_is_the_same():
 
 # Senses
 
-CLEAR = np.array([1.0, 99.0, 0.0, 0.0])  # eyes that miss nothing
+CLEAR = np.array([6.0, 99.0, 0.0, 0.0])  # eyes that miss nothing
 
 
 def sensed(season, x=6.0, z=6.0, turn=0.0, blocked=None, eyes=CLEAR, mirror=False, line=((6, 6), (11, 6)), **how):
@@ -193,7 +194,7 @@ def test_rays():
     assert sensed(flat, turn=np.pi / 2, blocked=east)[0][27] == pytest.approx(3, abs=.15)  # now on its left
     assert sensed(flat, turn=np.pi / 2, blocked=east, mirror=True)[0][9] == pytest.approx(3, abs=.15)
     assert (sensed(flat, blocked=east, eyes=np.array([.45, 99, 0, 0]))[0] == 6).all()  # rain: it sees 2.7 m
-    assert (sensed(flat, blocked=east, eyes=np.array([1, 99, 0, 1.0]))[0] == 6).all()
+    assert (sensed(flat, blocked=east, eyes=np.array([6, 99, 0, 1.0]))[0] == 6).all()
 
 
 def test_heights_are_against_the_plane_it_stands_on():
@@ -219,13 +220,13 @@ def test_snow_hides_the_curb_and_the_grip_stays_secret():
 
 def test_it_does_not_see_beyond_what_sight_allows():
     season = patch(np.cumsum(np.full((241, 241), .002), 0) ** 2)
-    near = sensed(season, eyes=np.array([1, 1.5, 0, 0]))[1]
+    near = sensed(season, eyes=np.array([6, 1.5, 0, 0]))[1]
     assert np.any(near[:3] != 0) and not near[3:].any()
-    assert sensed(season, eyes=np.array([1, 1.5, 0, 0]))[2][-1] == pytest.approx(1.5 / 2.4)
+    assert sensed(season, eyes=np.array([6, 1.5, 0, 0]))[2][-1] == pytest.approx(1.5 / 2.4)
     env.seed(1)
-    noise = np.concatenate([sensed(patch(np.zeros((241, 241))), eyes=np.array([1, 99, .02, 0]))[1].ravel() for _ in range(50)])
+    noise = np.concatenate([sensed(patch(np.zeros((241, 241))), eyes=np.array([6, 99, .02, 0]))[1].ravel() for _ in range(50)])
     assert noise.std() == pytest.approx(.02, rel=.1)
-    missed = np.concatenate([sensed(patch(np.zeros((241, 241))), eyes=np.array([1, 99, .02, .3]))[1].ravel() for _ in range(50)])
+    missed = np.concatenate([sensed(patch(np.zeros((241, 241))), eyes=np.array([6, 99, .02, .3]))[1].ravel() for _ in range(50)])
     assert (missed == 0).mean() == pytest.approx(.3, abs=.04)
 
 
@@ -240,7 +241,7 @@ def test_route_and_slip():
 
 def test_sights_of_practice():
     all_ = env.every_sight()
-    assert all_.shape == (75, 4) and all_[:, 0].min() == .5 and all_[:, 1].min() == 1 and all_[:, 2].max() == .06 and all_[:, 3].max() == .15
+    assert all_.shape == (75, 4) and all_[:, 0].min() == pytest.approx(5.2, abs=.05) and all_[:, 0].max() == 6 and all_[:, 1].min() == 1 and all_[:, 2].max() == .06 and all_[:, 3].max() == .15
 
 
 # Practice and brains
@@ -286,6 +287,20 @@ def test_practice_pays_for_progress_and_ends(place):
     assert (e == 3).all() and np.allclose(r, -7.02, atol=.01)  # stuck after 15 s
 
 
+def test_a_metre_nearer_pays_one(place):
+    """Less 0.02 for each look and the price of a changed command."""
+    p = practice(place, 1, sights=CLEAR[None])
+    line = p.lines[0]
+    p.q[0] = env.still(line[0, 0], line[0, 1], np.arctan2(*(line[9, :2] - line[0, :2])[::-1]), p.grounds[0])
+    p.errand[0], p.count[0], p.mirror[0], p.last[0] = 0, 0, False, (0, 0)
+    p.count[0, 0], *p.aim[0] = env.advance(line, p.ns[0], 0, 0.0, *line[0, :2])
+    before, paid = env._left(p.q[0], line, p.count[0, 0], *p.aim[0]), 0.0
+    for _ in range(15):
+        paid += p.step(np.array([[0.0, 0.0]]))[1][0] + .02
+    gone = before - env._left(p.q[0], line, p.count[0, 0], *p.aim[0])
+    assert gone > .8 and paid == pytest.approx(gone, rel=.01)
+
+
 def test_practice_ends_where_it_would_tip(place):
     """A ledge of 12 cm under its left wheels leans it 14 degrees, which is allowed. One of 25 cm, 28 degrees, is not."""
     w, _ = place
@@ -326,7 +341,7 @@ def test_a_brain_drives_in_mujoco(place, tmp_path):
     assert a.end == "arrived" and a.seconds < 60
     assert np.array_equal(a.path, drive.run(d, "summer", world=w, act=brain).path)  # the noise comes from the delivery
     dark = env.Brain(tmp_path / "b.npz", "snowfall", 1.0, lit=False, case="low")
-    assert dark.eyes.tolist() == [.5, 1, .06, .15] and not np.array_equal(drive.run(d, "summer", world=w, act=dark).path, a.path)
+    assert dark.eyes.tolist() == [pytest.approx(5.19, abs=.01), 1, .06, .15] and not np.array_equal(drive.run(d, "summer", world=w, act=dark).path, a.path)
 
 
 def test_a_brain_and_practice_sense_the_same(place, tmp_path):
@@ -344,16 +359,35 @@ def test_a_brain_and_practice_sense_the_same(place, tmp_path):
 
 
 def test_practice_never_sees_the_test(place):
+    """Neither a test delivery nor its way back, nor the street that the test keeps for itself."""
     w, _ = place
-    kept = train.TESTS, train.CHOOSING
-    train.TESTS, train.CHOOSING = 20, 5
+    w.g.streets[drive.HELD] = shapely.LineString([(0, 28), (70, 28)])
+    kept = train.CHOOSING
+    train.CHOOSING = 2
     try:
         learn, choose = train.errands(w)
     finally:
-        train.TESTS, train.CHOOSING = kept
-    test = {(d.start, d.goal) for d in drive.deliveries(w.g, w.blocked, 20, train.TEST, w.map)}
-    pairs = [{(d.start, d.goal) for d in ds} for ds in (learn, choose)]
-    assert len(choose) == 5 and len(learn) > 10 and not pairs[0] & pairs[1] and not (pairs[0] | pairs[1]) & test
+        train.CHOOSING = kept
+        del w.g.streets[drive.HELD]
+    assert all(z < 20 for d in learn + choose for _, z in d.route)
+    assert len(choose) == 2 and len(learn) >= 4
+    pairs = [{frozenset((d.start, d.goal)) for d in ds} for ds in (learn, choose)]
+    assert not pairs[0] & pairs[1]
+
+
+@pytest.mark.parametrize("yard, ends", [(27.3, True), (26.5, False)])
+def test_practice_ends_in_a_yard_too(place, yard, ends):
+    """The rule of drive.py: 2 seconds with its middle off the sidewalk."""
+    p = practice(place, 1, sights=CLEAR[None])
+    p.q[0] = env.still(8, yard, 0, p.grounds[0])
+    p.aim[0], p.count[0], p.errand[0] = (0, 1), 0, 0
+    got = [p.step(np.array([[-.5, 0]]))[2][0] for _ in range(10)]
+    assert got == [0] * 9 + [env.ENDS.index("left_path") if ends else 0]
+
+
+def test_sliding_is_the_same_rule_as_in_drive():
+    for ahead, aside, rolled in ((-.01, 0, 1.5), (-1, 0, .5), (1.5, 0, 1), (0, .3, 0), (1, .5, 1.5), (1.5, 0, -.5)):
+        assert env.unasked(ahead, aside, rolled) == pytest.approx(drive._unasked(ahead, aside, rolled))
 
 
 def test_possible():

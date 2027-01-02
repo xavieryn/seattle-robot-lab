@@ -169,11 +169,11 @@ def step(m, d, season, snow=(SQUEEZE, PLOUGH, RUB)):
 
 
 def touches(m, d, blocked):
-    """Whether its skin touches something that blocks the way. Scraping a curb or the road is not that."""
+    """Whether its skin or a wheel touches the side of something that blocks the way. Scraping a curb is not that, nor is standing on the ground beside a wall."""
     own, n = _own(m), d.ncon
     if not n:
         return False
-    skin = np.isin(d.contact.geom[:n], np.concatenate([own["skin"], own["geoms"]])).any(1)
+    skin = np.isin(d.contact.geom[:n], np.concatenate([own["skin"], own["geoms"]])).any(1) & (np.abs(d.contact.frame[:n, 2]) < 0.7)  # pushed aside, not up
     for x, y, _ in d.contact.pos[:n][skin]:
         i, j = int(-y / CELL), int(x / CELL)
         if blocked[max(i - 1, 0):i + 2, max(j - 1, 0):j + 2].any():

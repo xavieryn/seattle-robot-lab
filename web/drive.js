@@ -9,8 +9,10 @@ const NAMES = { clear: 'clear day', overcast: 'overcast', rain: 'light rain', fo
 export function sight(table, { weather = 'clear', dark = 0, lowSun = false, lit = true, kind = 'normal' } = {}) {
   const names = [NAMES[weather]]; if (dark >= NIGHT) names.push(lit ? 'night, street lights' : 'night, dark'); else if (dark >= DUSK) names.push('dusk'); else if (lowSun && weather === 'clear') names.push('low sun');
   const k = ['low', 'normal', 'high'].indexOf(kind), rows = names.map(n => table.conditions[n]), far = key => min(table.ceiling_m, ...rows.map(r => r[key][k])), most = f => max(...rows.map(f));
-  return { person: far('person_m'), car: far('car_m'), curb: far('curb_m'), noise: most(r => r.noise_cm[2 - k]) / 100, missed: most(r => r.missed), falseAlarms: most(r => r.false_per_minute), lidar: min(...rows.map(r => r.lidar_share)), names };
+  return { person: far('person_m'), car: far('car_m'), curb: far('curb_m'), noise: most(r => r.noise_cm[2 - k]) / 100, missed: most(r => r.missed), falseAlarms: most(r => r.false_per_minute), lidar: reach(table.laser_m, most(r => r.fade_per_m)), names };
 }
+// Metres a laser reaches that reaches `far` in clear air: z = far * exp(-fade * z)
+export function reach(far, fade) { let z = far; for (let k = 0; k < 60; k++) { const e = far * Math.exp(-fade * z); z -= (z - e) / (1 + fade * e); } return z; }
 // Changing weather, or the setting, as one of the five names of the table
 export const weatherName = (state, air) => !state.changingWeather || !air ? state.weather : air.snow > .05 ? 'snowfall' : air.rain > .05 ? 'rain' : air.fog > .5 ? 'fog' : air.cloud > .5 ? 'overcast' : 'clear';
 
@@ -118,12 +120,14 @@ export function hits(land, x, z, turn, size) {
   for (let p = 0; p < 8; p++) for (let q = 0; q < 7; q++) { if (p > 0 && p < 7 && q > 0 && q < 6) continue; const a = (p / 3.5 - 1) * long2, b = (q / 3 - 1) * wide; if (land.clear(x + a * c - b * s, z + a * s + b * c) < TOUCH) return true; } return false;
 }
 const lean = (s, u) => { s.pitch = Math.atan(u.up); s.roll = Math.atan(u.over); };
+// Metres a second of its motion that the wheels did not ask for, never more than it moves: as drive.py
+export const unasked = (along, across, rolled) => { const extra = along - rolled; return hypot(across, extra * along > 0 ? min(abs(extra), abs(along)) : 0); };
 // One robot for 0.05 s; v, w: metres and radians a second asked for
 export function part(s, v, w, land, size, load = 0) {
   const dt = PART; s.asked += clamp(v - s.asked, -size.slower * dt, size.faster * dt); s.askedTurn += clamp(w - s.askedTurn, -size.turning * dt, size.turning * dt);
   const u = under(land, s.x, s.z, s.turn, size), c = cos(s.turn), q = sin(s.turn), go = push(s.east * c + s.south * q, s.south * c - s.east * q, s.spun, s.asked, s.askedTurn, u, dt, size, load), { f, r, t } = go;
   s.rolled = go.rolled; s.slips = go.slips; s.step = tooHigh(land, s.x, s.z, c, q, go, u, size); Object.assign(s, { up: u.up, over: u.over, grip: u.grip, drag: u.drag });
-  if (s.step) { s.east = s.south = s.spun = 0; s.rolled = s.asked; } else { s.east = f * c - r * q; s.south = f * q + r * c; s.spun = t; s.x += s.east * dt; s.z += s.south * dt; s.turn += t * dt; const extra = f - s.rolled, more = hypot(r, extra * f > 0 ? extra : 0); if (more > CREEP) s.slid += more * dt; }
+  if (s.step) { s.east = s.south = s.spun = 0; s.rolled = s.asked; } else { s.east = f * c - r * q; s.south = f * q + r * c; s.spun = t; s.x += s.east * dt; s.z += s.south * dt; s.turn += t * dt; const more = unasked(f, r, s.rolled); if (more > CREEP) s.slid += more * dt; }
   s.hit = hits(land, s.x, s.z, s.turn, size); return s;
 }
 // One decision, 0.2 s. True if it hit something
@@ -150,7 +154,7 @@ export function sensing(way, land, size, eyes, dice) {
   const point = (i, t) => [line[i][0] + (line[i + 1][0] - line[i][0]) * t, line[i][1] + (line[i + 1][1] - line[i][1]) * t], noise = () => sqrt(-2 * Math.log(1 - dice())) * cos(2 * PI * dice()); let seg = 0, t = 0;
   return s => {
     for (;;) { const [a, b] = point(seg, t); if (hypot(a - s.x, b - s.z) > LEAD || seg === n - 2 && t >= 1) break; t += .1 / max(left[seg] - left[seg + 1], .05); if (t >= 1) { if (seg < n - 2) { seg++; t = 0; } else t = 1; } }
-    const o = [], reach = FAR * eyes.lidar, u = under(land, s.x, s.z, s.turn, size), c0 = cos(s.turn), s0 = sin(s.turn);
+    const o = [], reach = eyes.lidar, u = under(land, s.x, s.z, s.turn, size), c0 = cos(s.turn), s0 = sin(s.turn);
     for (let k = 0; k < RAYS; k++) { const a = s.turn + 2 * PI * k / RAYS, c = cos(a), q = sin(a); let d = 0, met = false; for (let i = 0; i < 40; i++) { const f = land.clear(s.x + c * d, s.z + q * d); if (f < .05) { met = true; break; } d += max(f - .03, .03); if (d >= reach) break; } o.push(met && d < reach && dice() >= eyes.missed ? clamp(d + .02 * noise(), 0, FAR) / FAR : 1); }
     const up = Math.tan(s.pitch), over = Math.tan(s.roll); for (const r of RINGS) for (let p = -4; p <= 4; p++) { const a = p * PI / 8; o.push(r <= eyes.curb && dice() >= eyes.missed ? clamp((land.top(s.x + cos(s.turn + a) * r, s.z + sin(s.turn + a) * r) - u.high - r * (up * cos(a) + over * sin(a)) + eyes.noise * noise()) * 5, -1.5, 1.5) : 0); }
     for (const more of [0, 3]) { let i = seg, f = t, go = more; while (go > 0) { const l = left[i] - left[i + 1], r = (1 - f) * l; if (r > go || i === n - 2) { f = min(1, f + go / max(l, 1e-6)); go = 0; } else { go -= r; i++; f = 0; } } const [a, b] = point(i, f), dx = a - s.x, dz = b - s.z, off = atan2(dz, dx) - s.turn; o.push(min(hypot(dx, dz), 8) / 4, cos(off), sin(off)); }
@@ -162,9 +166,9 @@ export function learned(think, sense, size) { return s => { const [a, b] = think
 
 // Watches a delivery with the rules of drive.py: say once every 0.2 s what has become of it
 export function referee(line, size) {
-  const goal = line[line.length - 1], limit = 60 + 2 * long(line); let seconds = 0, since = 0, anchor = null;
-  return { get seconds() { return seconds; }, limit, look(s, onRoad) {
-    if (hypot(s.x - goal[0], s.z - goal[1]) < size.goal) return 'arrived'; if (s.hit) return 'hit'; if (onRoad) return 'left_sidewalk'; if (since >= 15) return 'stuck'; if (seconds >= limit) return 'late';
+  const goal = line[line.length - 1], limit = 60 + 2 * long(line); let seconds = 0, since = 0, off = 0, anchor = null;
+  return { get seconds() { return seconds; }, limit, look(s, onRoad, onPath = true) { off = onPath ? 0 : off + size.look;
+    if (s.hit) return 'hit'; if (hypot(s.x - goal[0], s.z - goal[1]) < size.goal) return 'arrived'; if (onRoad || off > size.off - size.look / 2) return 'left_path'; if (since > 15 - size.look / 2) return 'stuck'; if (seconds >= limit) return 'late';
     if (!anchor || hypot(s.x - anchor[0], s.z - anchor[1]) > .5) { anchor = [s.x, s.z]; since = 0; } since += size.look; seconds += size.look; return null;
   } };
 }

@@ -85,10 +85,12 @@ Nobody publishes the motors, the clearance or the curb a real sidewalk robot cli
 | Torque at each wheel | 8 N m | 4, 12 | guess |
 | Clearance | 6 cm | | guess |
 | Springs | each wheel on its own, 3000 N/m | | Elm Street Lab; the maker says bogie |
-| Centre of mass | 0.25 m up; the load 0.38 m | | guess. Stiff, it would tip at 45 degrees empty and 42 full; on its springs it tips sideways at 40 and 36 |
+| Centre of mass | 0.25 m up; the load 0.38 m | | guess. Stiff, it would tip at 45 degrees empty and 42 full; on its springs it tips sideways at 40 and 36. We call it tipped at 45, when it is already falling |
 | Snow under the belly | 1 kPa when squeezed to half, 3 kPa against its front, grip 0.1 | up to 3 and 10 kPa | guess; no source. Starts at 7.5 cm of snow |
 | Steps down and up | the map avoids curbs over 8 cm | | our choice; on dry concrete the model climbs 14 cm straight on |
-| A slide | 0.5 m not asked for by the wheels, faster than 0.1 m/s | | our definition |
+| A slide | 0.5 m not asked for by the wheels, faster than 0.1 m/s; never more than the robot moved | | our definition |
+| Off the path | its middle off sidewalks, ramps and crossings for 2 seconds in a row ends a delivery | | our choice |
+| Reach of its laser | 6 m in clear air, 5.5 m in light rain, 5.2 m in fog and falling snow | | 6 m against a dull wall that gives back 20% of the light: our choice. Rain: Goodin et al. 2019. Fog and snow: guess |
 | Time allowed | 1 minute, and twice the route at 1 m/s | | Elm Street Lab |
 
 ### The light simulator robots learn in
